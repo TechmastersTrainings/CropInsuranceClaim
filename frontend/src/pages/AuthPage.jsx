@@ -18,10 +18,14 @@ import {
   FileBadge,
   KeyRound,
   Layers,
-  HelpCircle
+  HelpCircle,
+  Mic
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { useLocale } from "../locales";
 import { loginUser, registerUser } from "../services/api";
+import { VoiceRegistrationWizard } from "../components/VoiceRegistrationWizard";
+import { speakPrompt } from "../utils/voiceParser";
 
 const ROLE_METADATA = {
   FARMER: {
@@ -65,7 +69,8 @@ const ROLE_METADATA = {
 export function AuthPage() {
   const { targetRole } = useParams();
   const navigate = useNavigate();
-  const { loginUserSession, registerUserSession, user } = useApp();
+  const { loginUserSession, registerUserSession, addFarm } = useApp();
+  const { lang, t } = useLocale();
 
   // Normalize target role from URL or default to FARMER
   const initialRole = (targetRole && targetRole.toUpperCase() in ROLE_METADATA)
@@ -233,6 +238,74 @@ export function AuthPage() {
     }
   };
 
+  const handleVoiceRegistrationComplete = async (voiceData) => {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setLoading(true);
+
+    try {
+      const regPayload = {
+        full_name: voiceData.fullName,
+        password: voiceData.pin,
+        role: "FARMER",
+        phone: voiceData.phone,
+        aadhaar_masked: `XXXX-XXXX-${voiceData.farmerAadhaar4}`,
+        district: voiceData.farmerDistrict,
+        state: voiceData.farmerState
+      };
+
+      const newUserRes = await registerUser(regPayload);
+      await loginUser(voiceData.phone, voiceData.pin);
+
+      // Persist the farmer's spoken plot directly into the farm registry
+      await addFarm({
+        name: `${voiceData.farmerVillage || voiceData.farmerDistrict} Plot`,
+        surveyNo: voiceData.farmerSurvey,
+        area: voiceData.farmerAcres,
+        village: voiceData.farmerVillage,
+        taluk: voiceData.farmerVillage,
+        district: voiceData.farmerDistrict,
+        state: voiceData.farmerState,
+        soilType: "Loamy Soil",
+        irrigation: "Rainfed / Borewell",
+        activeCrop: voiceData.farmerCrop
+      });
+
+      const userData = {
+        id: newUserRes.id,
+        name: newUserRes.full_name,
+        email: newUserRes.email,
+        phone: newUserRes.phone,
+        role: newUserRes.role,
+        state: newUserRes.state,
+        district: newUserRes.district,
+        village: voiceData.farmerVillage,
+        survey: voiceData.farmerSurvey,
+        crop: voiceData.farmerCrop,
+        acres: voiceData.farmerAcres,
+        aadhaarMasked: newUserRes.aadhaar_masked
+      };
+
+      registerUserSession(userData, "FARMER");
+      const welcomeMsg =
+        lang === "hi"
+          ? `पंजीकरण सफल! स्वागत है ${userData.name}।`
+          : lang === "kn"
+            ? `ನೋಂದಣಿ ಯಶಸ್ವಿಯಾಗಿದೆ! ಸ್ವಾಗತ ${userData.name}.`
+            : `Voice registration complete! Welcome, ${userData.name}.`;
+      setSuccessMessage(welcomeMsg);
+      speakPrompt(welcomeMsg, lang);
+
+      setTimeout(() => {
+        navigate("/farmer-dashboard");
+      }, 900);
+    } catch (err) {
+      setErrorMessage(err.message || "Failed to complete voice registration");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="page-container" style={{ maxWidth: 900, padding: "30px 16px" }}>
       {/* Role Selection Tabs */}
@@ -259,6 +332,9 @@ export function AuthPage() {
                 type="button"
                 onClick={() => {
                   setActiveRole(meta.key);
+                  if (meta.key !== "FARMER" && authMode === "voice") {
+                    setAuthMode("login");
+                  }
                   setErrorMessage(null);
                   setSuccessMessage(null);
                 }}
@@ -333,14 +409,15 @@ export function AuthPage() {
           </div>
         </div>
 
-        {/* Tab Switcher: Sign In vs Register */}
+        {/* Tab Switcher: Sign In vs Register vs Voice Registration */}
         <div style={{
           display: "grid",
-          gridTemplateColumns: "1fr 1fr",
+          gridTemplateColumns: activeRole === "FARMER" ? "1fr 1fr 1fr" : "1fr 1fr",
           background: "var(--bg-subtle)",
           padding: 4,
           borderRadius: "var(--radius-sm)",
-          marginBottom: 20
+          marginBottom: 20,
+          gap: 4
         }}>
           <button
             type="button"
@@ -350,7 +427,7 @@ export function AuthPage() {
               borderRadius: "var(--radius-sm)",
               border: "none",
               fontWeight: 700,
-              fontSize: "0.88rem",
+              fontSize: "0.86rem",
               cursor: "pointer",
               background: authMode === "login" ? "var(--bg-surface)" : "transparent",
               color: authMode === "login" ? "var(--color-primary)" : "var(--text-muted)",
@@ -368,7 +445,7 @@ export function AuthPage() {
               borderRadius: "var(--radius-sm)",
               border: "none",
               fontWeight: 700,
-              fontSize: "0.88rem",
+              fontSize: "0.86rem",
               cursor: "pointer",
               background: authMode === "register" ? "var(--bg-surface)" : "transparent",
               color: authMode === "register" ? "var(--color-primary)" : "var(--text-muted)",
@@ -377,7 +454,66 @@ export function AuthPage() {
           >
             Register New {activeMeta.title.split(" ")[0]}
           </button>
+
+          {activeRole === "FARMER" && (
+            <button
+              type="button"
+              onClick={() => { setAuthMode("voice"); setErrorMessage(null); setSuccessMessage(null); }}
+              style={{
+                padding: "10px 12px",
+                borderRadius: "var(--radius-sm)",
+                border: "none",
+                fontWeight: 700,
+                fontSize: "0.86rem",
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+                background: authMode === "voice" ? "var(--color-primary)" : "transparent",
+                color: authMode === "voice" ? "#fff" : "var(--color-primary)",
+                boxShadow: authMode === "voice" ? "var(--shadow-xs)" : "none"
+              }}
+            >
+              <Mic size={15} />
+              <span>{t("voice_tab_label")}</span>
+            </button>
+          )}
         </div>
+
+        {/* Accessible Voice CTA Banner for Non-Literate Farmers */}
+        {activeRole === "FARMER" && authMode !== "voice" && (
+          <div style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 12,
+            padding: "14px 16px",
+            marginBottom: 18,
+            borderRadius: "var(--radius-md)",
+            background: "var(--color-primary-soft)",
+            border: "1px solid var(--color-primary-tint)"
+          }}>
+            <div style={{ flex: "1 1 260px" }}>
+              <div style={{ fontWeight: 800, fontSize: "0.95rem", color: "var(--color-primary)", display: "flex", alignItems: "center", gap: 6 }}>
+                <Mic size={18} />
+                <span>{t("voice_banner_title")}</span>
+              </div>
+              <div style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginTop: 2 }}>
+                {t("voice_banner_subtitle")}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => { setAuthMode("voice"); setErrorMessage(null); setSuccessMessage(null); }}
+            >
+              <Mic size={16} />
+              <span>{t("voice_start_btn")}</span>
+            </button>
+          </div>
+        )}
 
         {/* Status Messages */}
         {successMessage && (
@@ -819,6 +955,20 @@ export function AuthPage() {
               <ArrowRight size={16} />
             </button>
           </form>
+        )}
+
+        {/* ------------------------------------------------------------- */}
+        {/* VIEW 3: VOICE-GUIDED FARMER REGISTRATION WIZARD */}
+        {/* ------------------------------------------------------------- */}
+        {activeRole === "FARMER" && authMode === "voice" && (
+          <VoiceRegistrationWizard
+            onComplete={handleVoiceRegistrationComplete}
+            onCancel={() => {
+              setAuthMode("register");
+              setErrorMessage(null);
+            }}
+            isSubmitting={loading}
+          />
         )}
       </div>
     </div>

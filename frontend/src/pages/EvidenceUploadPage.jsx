@@ -1,31 +1,71 @@
 import React, { useState } from "react";
 import { Upload, FileCheck, CheckCircle2, Shield, Image, FileText, Trash2, Hash } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { uploadClaimEvidence } from "../services/api";
 
 export function EvidenceUploadPage() {
   const { claims } = useApp();
   const [selectedClaimId, setSelectedClaimId] = useState(claims[0]?.id || "");
   const [uploadSuccess, setUploadSuccess] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState(null);
 
   const [filesList, setFilesList] = useState([]);
   const [selectedFile, setSelectedFile] = useState(null);
   const [evidenceCategory, setEvidenceCategory] = useState("photo");
 
-  const handleSimulateUpload = (e) => {
+  const handleSimulateUpload = async (e) => {
     e.preventDefault();
-    const newDoc = {
-      id: `EV-0${filesList.length + 1}`,
-      filename: selectedFile ? selectedFile.name : `Crop_Damage_Proof_${Date.now().toString().slice(-4)}.jpg`,
-      size: selectedFile ? `${(selectedFile.size / (1024 * 1024)).toFixed(1)} MB` : "2.4 MB",
-      gps: "In-situ field coordinates",
-      timestamp: new Date().toLocaleString(),
-      sha256: Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join(""),
-      type: evidenceCategory === "photo" ? "Foliage Wilting Photo" : evidenceCategory === "drone" ? "Drone Orthomosaic Map" : evidenceCategory === "soil" ? "Soil Test Certificate" : "Cadastral Land Title"
-    };
-    setFilesList([newDoc, ...filesList]);
-    setSelectedFile(null);
-    setUploadSuccess(true);
-    setTimeout(() => setUploadSuccess(false), 3500);
+    setUploadError(null);
+    const targetClaim = claims.find((c) => c.id === selectedClaimId) || claims[0];
+    const typeLabel =
+      evidenceCategory === "photo"
+        ? "Foliage Wilting Photo"
+        : evidenceCategory === "drone"
+          ? "Drone Orthomosaic Map"
+          : evidenceCategory === "soil"
+            ? "Soil Test Certificate"
+            : "Cadastral Land Title";
+
+    if (!selectedFile) {
+      setUploadError("Please choose a file to upload.");
+      return;
+    }
+
+    setUploading(true);
+    try {
+      let sha256 = "";
+      let filename = selectedFile.name;
+      if (targetClaim?.backendId) {
+        const fd = new FormData();
+        fd.append("file", selectedFile);
+        fd.append("evidence_type", typeLabel);
+        fd.append("gps_coordinates", "15.3647° N, 75.1240° E");
+        const uploaded = await uploadClaimEvidence(targetClaim.backendId, fd);
+        sha256 = uploaded.sha256_hash;
+        filename = uploaded.filename;
+      } else {
+        sha256 = Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+      }
+
+      const newDoc = {
+        id: `EV-0${filesList.length + 1}`,
+        filename,
+        size: `${(selectedFile.size / (1024 * 1024)).toFixed(2)} MB`,
+        gps: "In-situ field coordinates",
+        timestamp: new Date().toLocaleString(),
+        sha256,
+        type: typeLabel
+      };
+      setFilesList([newDoc, ...filesList]);
+      setSelectedFile(null);
+      setUploadSuccess(true);
+      setTimeout(() => setUploadSuccess(false), 3500);
+    } catch (err) {
+      setUploadError(err.message || "Failed to upload evidence file");
+    } finally {
+      setUploading(false);
+    }
   };
 
   return (
@@ -46,6 +86,12 @@ export function EvidenceUploadPage() {
         <div className="alert-banner alert-success">
           <CheckCircle2 size={18} />
           <span>Evidence item uploaded, SHA-256 hash computed, and cryptographic receipt generated.</span>
+        </div>
+      )}
+
+      {uploadError && (
+        <div className="alert-banner alert-danger" style={{ marginBottom: 16 }}>
+          <span>{uploadError}</span>
         </div>
       )}
 
@@ -104,8 +150,8 @@ export function EvidenceUploadPage() {
               )}
             </div>
 
-            <button type="submit" className="btn btn-primary" style={{ width: "100%", marginTop: 8 }}>
-              <Upload size={16} /> Upload & Fingerprint Evidence
+            <button type="submit" className="btn btn-primary" style={{ width: "100%", marginTop: 8 }} disabled={uploading}>
+              <Upload size={16} /> {uploading ? "Uploading..." : "Upload & Fingerprint Evidence"}
             </button>
           </form>
 

@@ -14,10 +14,27 @@ from backend.app.schemas.claim import ClaimCreate, ClaimResponse, ClaimTransitio
 from backend.app.api.deps import get_current_user, require_insurer
 
 from backend.app.models.telemetry import SensorReading
-from backend.app.schemas.ai import AIAssessmentResponse, AIAssessClaimRequest
+from backend.app.schemas.ai import (
+    AIAssessmentResponse,
+    AIAssessClaimRequest,
+    CropLossEvaluationRequest,
+    CropLossEvaluationResponse,
+)
 from ai.inference.predictor import CropDamagePredictor
+from backend.app.core.storage import save_uploaded_document
 from backend.app.core.state_machine import ClaimStateMachine
-from backend.app.core.agronomic_rules import evaluate_parametric_payout, get_crop_profile
+from backend.app.core.agronomic_rules import (
+    DEFAULT_THRESHOLD_YIELD_KG_PER_ACRE,
+    calculate_comprehensive_crop_loss,
+    compute_cycle_day,
+    evaluate_parametric_payout,
+    get_crop_profile,
+)
+from backend.app.core.weather_oracle import (
+    fetch_open_meteo_window,
+    fuse_weather_and_iot,
+    resolve_coordinates,
+)
 
 router = APIRouter(tags=["Claims Management"])
 
@@ -152,6 +169,138 @@ def evaluate_payout_calculation(
     return evaluate_parametric_payout(sum_insured, loss_percentage, deductible_pct)
 
 
+@router.get("/claims/yield-benchmarks")
+def get_yield_benchmarks():
+    """Returns baseline threshold yield benchmarks (kg/acre) for all certified crops."""
+    return DEFAULT_THRESHOLD_YIELD_KG_PER_ACRE
+
+
+def _evaluate_weather_and_yield_for_plot(
+    db: Session,
+    req: CropLossEvaluationRequest,
+    default_crop: str = "Cotton",
+    default_sum_insured: float = 100000.0,
+    default_deductible: float = 10.0,
+    default_event_date: Optional[str] = None,
+) -> dict:
+    """Resolves farm telemetry + live Open-Meteo weather and computes multi-factor crop loss."""
+    farm = None
+    if req.farm_plot_id is not None:
+        farm = db.query(FarmPlot).filter(FarmPlot.id == req.farm_plot_id).first()
+
+    crop_name = req.crop_name or (farm.active_crop_name if farm and farm.active_crop_name else default_crop)
+    event_date = req.event_date or default_event_date
+    cycle_day = (
+        req.crop_cycle_day
+        if req.crop_cycle_day is not None
+        else compute_cycle_day(req.sowing_date, event_date, fallback_day=65)
+    )
+
+    lat, lon = resolve_coordinates(
+        latitude=req.latitude if req.latitude is not None else (farm.latitude if farm else None),
+        longitude=req.longitude if req.longitude is not None else (farm.longitude if farm else None),
+        district=req.district or (farm.district if farm else None),
+    )
+
+    iot_rows = []
+    if farm is not None:
+        iot_rows = (
+            db.query(SensorReading)
+            .filter(SensorReading.farm_plot_id == farm.id)
+            .order_by(SensorReading.recorded_at.desc())
+            .limit(48)
+            .all()
+        )
+    iot_readings = [
+        {
+            "temperature": r.temperature,
+            "moisture": r.moisture,
+            "humidity": r.humidity,
+            "rainfall": r.rainfall,
+        }
+        for r in iot_rows
+    ]
+
+    weather_data = (
+        fetch_open_meteo_window(lat, lon, event_date_str=event_date)
+        if req.fetch_live_weather
+        else None
+    )
+    weather_summary = fuse_weather_and_iot(weather_data, iot_readings, lat, lon)
+
+    loss_result = calculate_comprehensive_crop_loss(
+        crop_name=crop_name,
+        weather_metrics=weather_summary,
+        crop_cycle_day=cycle_day,
+        actual_yield_kg_per_acre=req.actual_yield_kg_per_acre,
+        threshold_yield_kg_per_acre=req.threshold_yield_kg_per_acre,
+        canopy_green_index=req.canopy_green_index,
+        sum_insured=req.sum_insured if req.sum_insured is not None else default_sum_insured,
+        deductible_pct=req.deductible_pct if req.deductible_pct is not None else default_deductible,
+    )
+    loss_result["weather_summary"] = weather_summary
+    return loss_result
+
+
+@router.post("/claims/evaluate-crop-loss", response_model=CropLossEvaluationResponse)
+def evaluate_crop_loss_standalone(
+    req: CropLossEvaluationRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Evaluates rainfall, drought, heat stress, stage vulnerability, and yield shortfall."""
+    return _evaluate_weather_and_yield_for_plot(db, req)
+
+
+@router.post("/claims/{claim_id}/evaluate-crop-loss", response_model=CropLossEvaluationResponse)
+def evaluate_claim_crop_loss(
+    claim_id: int,
+    req: Optional[CropLossEvaluationRequest] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Computes weather + stage + yield-shortfall crop loss for an existing claim and updates advisory metrics."""
+    claim = db.query(Claim).filter(Claim.id == claim_id).first()
+    if not claim:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Claim not found")
+    if current_user.role == UserRole.FARMER and claim.farmer_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access to other farmer's claim denied")
+
+    policy = db.query(InsurancePolicy).filter(InsurancePolicy.id == claim.policy_id).first()
+    effective_req = req or CropLossEvaluationRequest()
+    if effective_req.farm_plot_id is None:
+        effective_req = effective_req.model_copy(update={"farm_plot_id": claim.farm_plot_id})
+
+    result = _evaluate_weather_and_yield_for_plot(
+        db=db,
+        req=effective_req,
+        default_crop=policy.crop_name if policy else "Cotton",
+        default_sum_insured=claim.claimed_amount or 100000.0,
+        default_deductible=policy.deductible_percent if policy else 10.0,
+        default_event_date=claim.damage_event_date,
+    )
+
+    claim.ai_condition_indicator = result["primary_cause"]
+    claim.ai_loss_percentage = result["overall_loss_pct"]
+    claim.weather_correlation_score = 0.94 if result["trigger_breached"] else 0.72
+    claim.officer_remarks = result["advisory_summary"]
+
+    audit = AuditLog(
+        actor_email=current_user.email,
+        actor_role=current_user.role.value,
+        action=f"Weather & Yield Loss Evaluated: {result['primary_cause']} ({result['overall_loss_pct']}%)",
+        target_entity=claim.claim_number,
+        ip_address="127.0.0.1",
+    )
+    db.add(audit)
+    db.commit()
+    db.refresh(claim)
+
+    result["claim_id"] = claim.id
+    result["claim_number"] = claim.claim_number
+    return result
+
+
 @router.get("/claims/{claim_id}/allowed-transitions")
 def get_claim_allowed_transitions(
     claim_id: int,
@@ -257,24 +406,36 @@ def transition_claim_status(
 @router.post("/claims/{claim_id}/evidence", response_model=EvidenceResponse)
 def upload_claim_evidence(
     claim_id: int,
-    filename: str = Form(...),
+    file: Optional[UploadFile] = File(None),
+    filename: Optional[str] = Form(None),
     evidence_type: str = Form("Geotagged Photo"),
     gps_coordinates: str = Form("15.3647° N, 75.1240° E"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Registers off-chain evidence metadata with a computed SHA-256 fingerprint."""
+    """Uploads off-chain evidence file (or metadata) and computes its SHA-256 fingerprint."""
     claim = db.query(Claim).filter(Claim.id == claim_id).first()
     if not claim:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Claim not found")
-        
-    sha256_mock = hashlib.sha256(f"{claim_id}_{filename}_{datetime.now().isoformat()}".encode("utf-8")).hexdigest()
-    
+    if current_user.role == UserRole.FARMER and claim.farmer_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot upload evidence to another farmer's claim")
+
+    if file is not None:
+        resolved_name, rel_path, sha256_digest, _ = save_uploaded_document(
+            file, f"claims/{claim.claim_number}"
+        )
+    else:
+        resolved_name = filename or "evidence_record.jpg"
+        rel_path = f"/uploads/claims/{claim.claim_number}/{resolved_name}"
+        sha256_digest = hashlib.sha256(
+            f"{claim_id}_{resolved_name}_{datetime.now(timezone.utc).isoformat()}".encode("utf-8")
+        ).hexdigest()
+
     evidence = ClaimEvidence(
         claim_id=claim.id,
-        filename=filename,
-        file_path=f"/uploads/claims/{claim.claim_number}/{filename}",
-        sha256_hash=sha256_mock,
+        filename=resolved_name,
+        file_path=rel_path,
+        sha256_hash=sha256_digest,
         evidence_type=evidence_type,
         gps_coordinates=gps_coordinates
     )

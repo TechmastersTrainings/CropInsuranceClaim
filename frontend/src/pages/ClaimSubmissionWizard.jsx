@@ -14,7 +14,7 @@ import {
 import { useApp } from "../context/AppContext";
 
 export function ClaimSubmissionWizard() {
-  const { farms, policies, addClaim, user } = useApp();
+  const { farms, policies, enrollments, addClaim, user } = useApp();
   const navigate = useNavigate();
 
   // Hooks must be called unconditionally at top of component
@@ -178,6 +178,12 @@ export function ClaimSubmissionWizard() {
     coveragePerAcre: 35000
   };
 
+  const activeEnrollment = enrollments.find(
+    (e) =>
+      String(e.farm_plot_id) === String(selectedFarm?.id) &&
+      String(e.policy_id) === String(selectedPolicy?.id)
+  );
+
   const handleFinalSubmit = async (e) => {
     e.preventDefault();
     setIsSubmitting(true);
@@ -194,7 +200,8 @@ export function ClaimSubmissionWizard() {
         policyId: selectedPolicy.id,
         claimedAmount: parseFloat(claimedAmount) || 0,
         damageReason: damageReason || "Weather Anomaly Crop Loss",
-        eventDate: eventDate || new Date().toISOString().split("T")[0]
+        eventDate: eventDate || new Date().toISOString().split("T")[0],
+        evidenceFiles
       });
       navigate(`/claims/${newClaimId}`);
     } catch (err) {
@@ -380,15 +387,34 @@ export function ClaimSubmissionWizard() {
               marginTop: 16,
               display: "flex",
               justifyContent: "space-between",
-              alignItems: "center"
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 10
             }}>
               <div>
                 <div style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>
-                  Insured Crop: <strong style={{ color: "var(--text-main)" }}>{selectedFarm.activeCrop}</strong> | 
+                  Insured Crop: <strong style={{ color: "var(--text-main)" }}>{selectedFarm.activeCrop}</strong> |{" "}
                   Plot Area: <strong style={{ color: "var(--text-main)" }}>{selectedFarm.area} Acres</strong>
                 </div>
+                <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginTop: 4 }}>
+                  {activeEnrollment ? (
+                    <span>
+                      Policy Docs Attached: <strong>{activeEnrollment.documents?.length || 0}</strong> ·{" "}
+                      <Link to="/enrollments" style={{ color: "var(--color-primary)", fontWeight: 600 }}>View Relationship Record</Link>
+                    </span>
+                  ) : (
+                    <span>
+                      Plot not yet enrolled with land docs under this policy.{" "}
+                      <Link to={`/policies/${selectedPolicy.id}`} style={{ color: "var(--color-primary)", fontWeight: 600 }}>
+                        Apply & Upload Docs First &rarr;
+                      </Link>
+                    </span>
+                  )}
+                </div>
               </div>
-              <span className="badge badge-success">Coverage Active</span>
+              <span className={`badge ${activeEnrollment ? "badge-success" : "badge-review"}`}>
+                {activeEnrollment ? `Enrolled (${activeEnrollment.status})` : "Enrollment Pending"}
+              </span>
             </div>
 
             <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 24 }}>
@@ -473,7 +499,7 @@ export function ClaimSubmissionWizard() {
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) {
-                    setEvidenceFiles([...evidenceFiles, { name: file.name, size: `${(file.size / 1024).toFixed(1)} KB`, type: "Field Geotagged Media" }]);
+                    setEvidenceFiles([...evidenceFiles, { name: file.name, size: `${(file.size / 1024).toFixed(1)} KB`, type: "Field Geotagged Media", rawFile: file }]);
                   }
                 }}
               />

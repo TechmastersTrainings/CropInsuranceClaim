@@ -1,4 +1,18 @@
+from datetime import datetime
 from typing import Dict, Any, Optional, List
+
+
+DEFAULT_THRESHOLD_YIELD_KG_PER_ACRE: Dict[str, float] = {
+    "Cotton": 850.0,
+    "Paddy (Rice)": 2200.0,
+    "Maize": 1800.0,
+    "Soybean": 900.0,
+    "Wheat": 1600.0,
+    "Pulses": 600.0,
+    "Sugarcane": 32000.0,
+    "Vegetables": 7000.0,
+    "Fruits": 4500.0,
+}
 
 
 AGRONOMIC_CROP_REGISTRY: Dict[str, Dict[str, Any]] = {
@@ -174,12 +188,228 @@ AGRONOMIC_CROP_REGISTRY: Dict[str, Dict[str, Any]] = {
 }
 
 
+def get_canonical_crop_name(crop_name: str) -> str:
+    """Resolves a crop string or alias to a canonical key in AGRONOMIC_CROP_REGISTRY."""
+    if not crop_name:
+        return "Cotton"
+    lowered = crop_name.lower()
+    for key in AGRONOMIC_CROP_REGISTRY:
+        if key.lower() in lowered or lowered in key.lower():
+            return key
+    return "Cotton"
+
+
 def get_crop_profile(crop_name: str) -> Dict[str, Any]:
     """Retrieves agronomic profile by crop name with fallback."""
-    for key, profile in AGRONOMIC_CROP_REGISTRY.items():
-        if key.lower() in crop_name.lower() or crop_name.lower() in key.lower():
-            return profile
-    return AGRONOMIC_CROP_REGISTRY["Cotton"]
+    return AGRONOMIC_CROP_REGISTRY[get_canonical_crop_name(crop_name)]
+
+
+def compute_cycle_day(
+    sowing_date_str: Optional[str],
+    event_date_str: Optional[str] = None,
+    fallback_day: int = 60,
+) -> int:
+    """Calculates crop cycle day elapsed from sowing date to damage event date."""
+    if not sowing_date_str:
+        return max(0, fallback_day)
+    try:
+        sowing_dt = datetime.strptime(sowing_date_str[:10], "%Y-%m-%d").date()
+        ref_dt = (
+            datetime.strptime(event_date_str[:10], "%Y-%m-%d").date()
+            if event_date_str
+            else datetime.utcnow().date()
+        )
+        return max(0, (ref_dt - sowing_dt).days)
+    except ValueError:
+        return max(0, fallback_day)
+
+
+def resolve_crop_stage(crop_name: str, crop_cycle_day: int) -> Dict[str, Any]:
+    """Determines the active growth stage and vulnerability factor (0.3-1.0) for a given cycle day."""
+    profile = get_crop_profile(crop_name)
+    stages = profile.get("stages", [])
+    for stage in stages:
+        if stage["day_start"] <= crop_cycle_day <= stage["day_end"]:
+            return dict(stage)
+    if stages:
+        return dict(stages[-1])
+    return {"name": "Vegetative / Mid-Season", "day_start": 0, "day_end": 120, "vulnerability": 0.7}
+
+
+def evaluate_yield_shortfall(
+    crop_name: str,
+    actual_yield_kg_per_acre: Optional[float],
+    threshold_yield_kg_per_acre: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Calculates PMFBY yield shortfall percentage against the crop's threshold benchmark yield."""
+    canonical = get_canonical_crop_name(crop_name)
+    threshold = float(
+        threshold_yield_kg_per_acre
+        if threshold_yield_kg_per_acre and threshold_yield_kg_per_acre > 0
+        else DEFAULT_THRESHOLD_YIELD_KG_PER_ACRE.get(canonical, 1000.0)
+    )
+    if actual_yield_kg_per_acre is None:
+        return {
+            "evaluated": False,
+            "threshold_yield_kg_per_acre": round(threshold, 2),
+            "actual_yield_kg_per_acre": None,
+            "yield_shortfall_pct": 0.0,
+            "shortfall_kg_per_acre": 0.0,
+        }
+
+    actual = max(0.0, float(actual_yield_kg_per_acre))
+    shortfall_kg = max(0.0, threshold - actual)
+    shortfall_pct = round(min(100.0, (shortfall_kg / threshold) * 100.0), 1)
+    return {
+        "evaluated": True,
+        "threshold_yield_kg_per_acre": round(threshold, 2),
+        "actual_yield_kg_per_acre": round(actual, 2),
+        "yield_shortfall_pct": shortfall_pct,
+        "shortfall_kg_per_acre": round(shortfall_kg, 2),
+    }
+
+
+def calculate_comprehensive_crop_loss(
+    crop_name: str,
+    weather_metrics: Dict[str, Any],
+    crop_cycle_day: int = 60,
+    actual_yield_kg_per_acre: Optional[float] = None,
+    threshold_yield_kg_per_acre: Optional[float] = None,
+    canopy_green_index: Optional[float] = None,
+    sum_insured: float = 100000.0,
+    deductible_pct: float = 10.0,
+) -> Dict[str, Any]:
+    """Determines crop loss across excess rainfall, drought deficit, heat stress, and yield shortfall."""
+    canonical = get_canonical_crop_name(crop_name)
+    profile = AGRONOMIC_CROP_REGISTRY[canonical]
+    triggers = profile["parametric_triggers"]
+    stage = resolve_crop_stage(canonical, crop_cycle_day)
+    vulnerability = float(stage.get("vulnerability", 0.7))
+    # Stage multiplier scales impact between 0.65x (low vulnerability) and 1.15x (peak flowering/reproductive stage)
+    stage_multiplier = 0.65 + (vulnerability * 0.50)
+
+    max_daily_rain = float(weather_metrics.get("max_daily_rainfall_mm", 0.0))
+    cum_rain = float(weather_metrics.get("cumulative_rainfall_mm", 0.0))
+    dry_days = int(weather_metrics.get("consecutive_dry_days", 0))
+    soil_moisture = float(weather_metrics.get("soil_moisture_pct", 24.0))
+    max_temp = float(weather_metrics.get("max_temp_c", 30.0))
+    et0 = float(weather_metrics.get("cumulative_et0_mm", 0.0))
+
+    trigger_reasons: List[str] = []
+
+    # 1. Excess Rainfall & Waterlogging Loss %
+    rain_limit = float(triggers["excess_rain_24h_mm"])
+    rain_loss = 0.0
+    if max_daily_rain >= rain_limit:
+        excess_ratio = (max_daily_rain - rain_limit) / max(1.0, rain_limit)
+        base_rain_loss = 35.0 + min(50.0, excess_ratio * 65.0)
+        if soil_moisture > 40.0:
+            base_rain_loss += 10.0
+        rain_loss = round(min(100.0, base_rain_loss * stage_multiplier), 1)
+        trigger_reasons.append(
+            f"24h rainfall ({max_daily_rain:.1f}mm) breached {canonical} flood threshold ({rain_limit:.1f}mm)"
+        )
+    elif cum_rain >= rain_limit * 1.8 and soil_moisture > 42.0:
+        rain_loss = round(min(85.0, 28.0 * stage_multiplier), 1)
+        trigger_reasons.append(
+            f"Prolonged waterlogging ({cum_rain:.1f}mm cumulative rain, {soil_moisture:.1f}% soil saturation)"
+        )
+
+    # 2. Drought & Moisture Deficit Loss %
+    drought_moisture_limit = float(triggers["drought_min_soil_moisture_pct"])
+    max_dry_limit = int(triggers["drought_max_dry_days"])
+    drought_loss = 0.0
+    if dry_days >= max_dry_limit or soil_moisture <= drought_moisture_limit:
+        dry_ratio = max(0.0, (dry_days - max_dry_limit * 0.6) / max(1.0, max_dry_limit))
+        moist_deficit = max(0.0, (drought_moisture_limit - soil_moisture) / max(1.0, drought_moisture_limit))
+        et_stress = 8.0 if (et0 > 95.0 and cum_rain < 15.0) else 0.0
+        base_drought = 25.0 + min(45.0, dry_ratio * 35.0) + min(30.0, moist_deficit * 55.0) + et_stress
+        drought_loss = round(min(100.0, base_drought * stage_multiplier), 1)
+        trigger_reasons.append(
+            f"Drought deficit ({dry_days} dry days vs {max_dry_limit}d limit; {soil_moisture:.1f}% moisture vs {drought_moisture_limit:.1f}% min)"
+        )
+
+    # 3. Heatwave Thermal Stress Loss %
+    heat_limit = float(triggers["heatwave_continuous_temp_c"])
+    heat_loss = 0.0
+    if max_temp >= heat_limit:
+        temp_excess = max_temp - heat_limit
+        base_heat = 22.0 + min(55.0, temp_excess * 7.5)
+        heat_loss = round(min(100.0, base_heat * stage_multiplier), 1)
+        trigger_reasons.append(
+            f"Peak temperature ({max_temp:.1f}°C) exceeded {canonical} heatwave limit ({heat_limit:.1f}°C)"
+        )
+
+    # 4. Yield Shortfall ("No Proper Yield") Loss %
+    yield_eval = evaluate_yield_shortfall(
+        canonical,
+        actual_yield_kg_per_acre=actual_yield_kg_per_acre,
+        threshold_yield_kg_per_acre=threshold_yield_kg_per_acre,
+    )
+    yield_loss = yield_eval["yield_shortfall_pct"]
+    if yield_eval["evaluated"] and yield_loss > 0:
+        trigger_reasons.append(
+            f"Measured yield ({yield_eval['actual_yield_kg_per_acre']} kg/ac) fell {yield_loss}% below threshold ({yield_eval['threshold_yield_kg_per_acre']} kg/ac)"
+        )
+    elif not yield_eval["evaluated"] and canopy_green_index is not None and canopy_green_index < 0.40:
+        # Vegetative canopy stress proxy before final harvest weight is available
+        yield_loss = round(min(90.0, (0.55 - canopy_green_index) * 140.0), 1)
+        trigger_reasons.append(
+            f"Low canopy vigor index ({canopy_green_index:.2f}) indicates projected yield reduction"
+        )
+
+    # Combine weather perils (capped at 100%) and reconcile with measured yield shortfall
+    weather_combined = min(100.0, round(max(rain_loss, drought_loss, heat_loss) + 0.25 * (
+        rain_loss + drought_loss + heat_loss - max(rain_loss, drought_loss, heat_loss)
+    ), 1))
+    overall_loss = round(max(weather_combined, yield_loss), 1)
+
+    cause_scores = {
+        "Excess Rainfall / Waterlogging": rain_loss,
+        "Severe Drought / Moisture Deficit": drought_loss,
+        "Heatwave Thermal Stress": heat_loss,
+        "Yield Shortfall (Low Harvest / Crop Failure)": yield_loss,
+    }
+    top_cause, top_score = max(cause_scores.items(), key=lambda item: item[1])
+    primary_cause = top_cause if top_score > 0 else "Normal Agronomic Conditions (No Trigger Breached)"
+    trigger_breached = len(trigger_reasons) > 0 and overall_loss > deductible_pct
+
+    payout_summary = evaluate_parametric_payout(
+        sum_insured=sum_insured,
+        loss_percentage=overall_loss,
+        deductible_pct=deductible_pct,
+    )
+
+    if trigger_reasons:
+        advisory = (
+            f"Detected {primary_cause} for {canonical} during '{stage['name']}' "
+            f"(cycle day {crop_cycle_day}, vulnerability {vulnerability:.2f}). "
+            f"Reasons: {'; '.join(trigger_reasons)}. "
+            f"Overall estimated loss: {overall_loss}% -> {payout_summary['status_note']}"
+        )
+    else:
+        advisory = (
+            f"No parametric weather trigger or yield shortfall breached for {canonical} "
+            f"during '{stage['name']}' (cycle day {crop_cycle_day}). Estimated loss: {overall_loss}%."
+        )
+
+    return {
+        "crop_name": canonical,
+        "crop_cycle_day": crop_cycle_day,
+        "stage_name": stage["name"],
+        "stage_vulnerability": vulnerability,
+        "rainfall_loss_pct": rain_loss,
+        "drought_loss_pct": drought_loss,
+        "heat_loss_pct": heat_loss,
+        "yield_shortfall_loss_pct": yield_loss,
+        "overall_loss_pct": overall_loss,
+        "primary_cause": primary_cause,
+        "trigger_breached": trigger_breached,
+        "trigger_reasons": trigger_reasons,
+        "yield_evaluation": yield_eval,
+        "payout_summary": payout_summary,
+        "advisory_summary": advisory,
+    }
 
 
 def evaluate_parametric_payout(

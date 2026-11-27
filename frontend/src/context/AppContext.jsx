@@ -11,8 +11,10 @@ import {
   fetchFarms,
   createFarmPlot,
   fetchClaims,
+  fetchEnrollments,
   submitNewClaim,
-  transitionClaim
+  transitionClaim,
+  uploadClaimEvidence
 } from "../services/api";
 
 const AppContext = createContext();
@@ -36,6 +38,7 @@ export function AppProvider({ children }) {
   const [farms, setFarms] = useState([]);
   const [crops, setCrops] = useState(CROPS_CATALOG);
   const [policies, setPolicies] = useState(POLICIES_DATA);
+  const [enrollments, setEnrollments] = useState([]);
   const [claims, setClaims] = useState([]);
   const [devices, setDevices] = useState([]);
   const [ledger, setLedger] = useState([]);
@@ -118,6 +121,16 @@ export function AppProvider({ children }) {
         }
       } catch (err) {
         // User might not have claims yet
+      }
+
+      // 3. Fetch farmer-policy enrollments
+      try {
+        const apiEnrollments = await fetchEnrollments();
+        if (Array.isArray(apiEnrollments)) {
+          setEnrollments(apiEnrollments);
+        }
+      } catch (err) {
+        // User might not have enrollments yet
       }
     } catch (e) {
       console.warn("Could not sync user data from backend:", e);
@@ -209,6 +222,7 @@ export function AppProvider({ children }) {
     setCurrentRole("FARMER");
     setFarms([]);
     setClaims([]);
+    setEnrollments([]);
     try {
       localStorage.removeItem("agrishield_user");
       localStorage.removeItem("agrishield_role");
@@ -286,6 +300,22 @@ export function AppProvider({ children }) {
         damage_reason: newClaim.damageReason || "Crop foliage desiccation",
         damage_event_date: newClaim.eventDate || new Date().toISOString().split("T")[0]
       });
+
+      if (Array.isArray(newClaim.evidenceFiles) && newClaim.evidenceFiles.length > 0) {
+        for (const ev of newClaim.evidenceFiles) {
+          if (ev.rawFile) {
+            const fd = new FormData();
+            fd.append("file", ev.rawFile);
+            fd.append("evidence_type", ev.type || "Geotagged Photo");
+            fd.append("gps_coordinates", "15.3647° N, 75.1240° E");
+            try {
+              await uploadClaimEvidence(created.id, fd);
+            } catch (uploadErr) {
+              console.warn("Could not upload claim attachment:", uploadErr);
+            }
+          }
+        }
+      }
 
       const mapped = {
         id: created.claim_number || `CLM-2026-${created.id}`,
@@ -416,6 +446,8 @@ export function AppProvider({ children }) {
         addFarm,
         crops,
         policies,
+        enrollments,
+        refreshEnrollments: loadUserDataFromBackend,
         claims,
         addClaim,
         updateClaimStatus,

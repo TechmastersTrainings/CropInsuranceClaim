@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { StatusBadge } from "../components/StatusBadge";
+import { CropLossAnalyzerCard } from "../components/CropLossAnalyzerCard";
 import { transitionClaim, evaluateParametricPayout } from "../services/api";
 
 // 10-State claim lifecycle state machine (compliant with PMFBY & backend ClaimStateMachine)
@@ -426,6 +427,13 @@ export function ClaimReviewPage() {
               </div>
             </div>
           </div>
+
+          {/* Live Weather Oracle & Yield Shortfall Loss Evaluator */}
+          <CropLossAnalyzerCard
+            key={claim?.id || "none"}
+            claim={claim}
+            onApplyLoss={(pct) => setCalcLossPct(pct)}
+          />
 
           {/* Agronomic Multi-Crop Profile Card */}
           <div className="card">

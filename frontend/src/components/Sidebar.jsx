@@ -45,6 +45,7 @@ export function Sidebar() {
     { to: "/farms", label: t("nav_farms"), icon: Compass },
     { to: "/crops", label: t("nav_crops"), icon: Sprout },
     { to: "/policies", label: t("nav_policies"), icon: FileText },
+    { to: "/enrollments", label: "My Policy Map", icon: BadgeCheck },
     { to: "/claim-wizard", label: t("nav_claim_wizard"), icon: FilePlus2 },
     { to: "/claims", label: t("nav_claims"), icon: CheckCircle2 },
     { to: "/evidence", label: t("nav_evidence"), icon: FileCheck2 },
@@ -54,6 +55,7 @@ export function Sidebar() {
 
   const insurerLinks = [
     { to: "/insurer-dashboard", label: "Insurer Dashboard", icon: LayoutDashboard },
+    { to: "/enrollments", label: "Farmer-Policy Map", icon: BadgeCheck },
     { to: "/claim-reviews", label: t("nav_claim_review"), icon: CheckCircle2 },
     { to: "/policies", label: t("nav_policies"), icon: FileText },
     { to: "/ai-assessment", label: t("nav_ai_assessment"), icon: Activity },
@@ -63,6 +65,7 @@ export function Sidebar() {
 
   const adminLinks = [
     { to: "/admin-dashboard", label: "Admin Dashboard", icon: LayoutDashboard },
+    { to: "/enrollments", label: "Farmer-Policy Map", icon: BadgeCheck },
     { to: "/crop-config", label: t("nav_crop_config"), icon: Sprout },
     { to: "/policy-config", label: t("nav_policy_config"), icon: Sliders },
     { to: "/users", label: t("nav_user_mgmt"), icon: Users },
@@ -74,6 +77,7 @@ export function Sidebar() {
 
   const auditorLinks = [
     { to: "/blockchain", label: t("nav_blockchain"), icon: Layers },
+    { to: "/enrollments", label: "Farmer-Policy Map", icon: BadgeCheck },
     { to: "/claim-reviews", label: "Auditor Claim Inspection", icon: CheckCircle2 },
     { to: "/audit-logs", label: t("nav_audit_logs"), icon: Shield },
     { to: "/system-states", label: "System Integrity", icon: HelpCircle }

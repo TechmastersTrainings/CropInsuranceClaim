@@ -45,6 +45,10 @@ wheels/
 # Media uploads in local dev
 backend/media/*
 !backend/media/.gitkeep
+backend/uploads/
+
+# Archives
+*.zip
 
 # Environment variables
 .env

@@ -1,18 +1,111 @@
 import React, { useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import { FileText, ArrowLeft, ShieldCheck, CheckCircle2, Calculator, Info } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Calculator,
+  Info,
+  Upload,
+  Trash2,
+  AlertTriangle,
+  FileCheck,
+  ShieldCheck,
+} from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { applyForPolicyWithDocs } from "../services/api";
+
+const ENROLLMENT_DOC_TYPES = [
+  "Land Record (RoR / Khata / Pahani)",
+  "Sowing Certificate",
+  "Aadhaar / DBT Bank Passbook",
+  "Geotagged Field Boundary Photo",
+];
 
 export function PolicyDetailsPage() {
   const { policyId } = useParams();
-  const { policies, farms } = useApp();
+  const { policies, farms, user, enrollments, refreshEnrollments } = useApp();
 
-  const policy = policies.find(p => p.id === policyId) || policies[0];
-  const [selectedAcres, setSelectedAcres] = useState(farms[0]?.area || 3.5);
-  const [enrolledSuccess, setEnrolledSuccess] = useState(false);
+  const policy =
+    policies.find((p) => String(p.id) === String(policyId) || p.policyCode === policyId) ||
+    policies[0];
 
-  const totalPremium = Math.round(selectedAcres * policy.premiumPerAcre);
-  const maxPayout = Math.round(selectedAcres * policy.coveragePerAcre);
+  const [selectedFarmId, setSelectedFarmId] = useState(farms[0]?.id ? String(farms[0].id) : "");
+  const [docType, setDocType] = useState(ENROLLMENT_DOC_TYPES[0]);
+  const [attachedDocs, setAttachedDocs] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [enrolledResult, setEnrolledResult] = useState(null);
+  const [enrollError, setEnrollError] = useState(null);
+
+  const selectedFarm = farms.find((f) => String(f.id) === String(selectedFarmId)) || farms[0] || null;
+  const effectiveAcres = selectedFarm ? Number(selectedFarm.area) || 1 : 3.5;
+
+  const totalPremium = Math.round(effectiveAcres * policy.premiumPerAcre);
+  const maxPayout = Math.round(effectiveAcres * policy.coveragePerAcre);
+
+  const existingEnrollment = selectedFarm
+    ? enrollments.find(
+        (e) =>
+          String(e.farm_plot_id) === String(selectedFarm.id) &&
+          String(e.policy_id) === String(policy.id)
+      )
+    : null;
+
+  const handleAddFiles = (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    setAttachedDocs((prev) => [
+      ...prev,
+      ...files.map((file) => ({
+        file,
+        documentType: docType,
+      })),
+    ]);
+    setEnrollError(null);
+    e.target.value = "";
+  };
+
+  const handleRemoveDoc = (idx) => {
+    setAttachedDocs((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleApplySubmit = async (e) => {
+    e.preventDefault();
+    setEnrollError(null);
+    setEnrolledResult(null);
+
+    if (!user) {
+      setEnrollError("Please sign in as a Farmer first to apply for crop insurance.");
+      return;
+    }
+    if (!selectedFarm) {
+      setEnrollError("Please register a farm plot before applying for policy coverage.");
+      return;
+    }
+    if (attachedDocs.length === 0) {
+      setEnrollError("Supporting evidence is mandatory: attach at least one land record, sowing proof, or field photo.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const formData = new FormData();
+      formData.append("farm_plot_id", String(selectedFarm.id));
+      formData.append("policy_id", String(policy.id));
+      attachedDocs.forEach((item) => {
+        formData.append("document_types", item.documentType);
+        formData.append("files", item.file);
+      });
+
+      const created = await applyForPolicyWithDocs(formData);
+      setEnrolledResult(created);
+      setAttachedDocs([]);
+      await refreshEnrollments?.();
+    } catch (err) {
+      setEnrollError(err.message || "Failed to apply for insurance policy");
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <div className="page-container">
@@ -27,20 +120,34 @@ export function PolicyDetailsPage() {
           <span className="badge badge-approved" style={{ marginBottom: 8 }}>{policy.crop} Protection</span>
           <h1 className="page-title">{policy.title}</h1>
           <p className="page-subtitle">
-            Policy Code: {policy.id} | Underwritten by: {policy.provider} ({policy.licenseNo})
+            Policy Code: {policy.policyCode || policy.id} | Underwritten by: {policy.provider} ({policy.licenseNo || "IRDAI Certified"})
           </p>
         </div>
-        <div style={{ display: "flex", gap: 10 }}>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <Link to="/enrollments" className="btn btn-secondary">
+            Farmer-Insurance Map
+          </Link>
           <Link to="/claim-wizard" className="btn btn-primary">
             Initiate Claim Under Policy
           </Link>
         </div>
       </div>
 
-      {enrolledSuccess && (
-        <div className="alert-banner alert-success">
+      {enrolledResult && (
+        <div className="alert-banner alert-success" style={{ marginBottom: 20 }}>
           <CheckCircle2 size={18} />
-          <span>Farm plot enrollment simulated successfully. Smart contract policy token minted.</span>
+          <div>
+            <strong>Insurance Application Approved & Anchored:</strong> Plot #{enrolledResult.farm_plot_id} enrolled with{" "}
+            {enrolledResult.documents?.length || 0} SHA-256 verified document(s). Tx:{" "}
+            <code>{enrolledResult.blockchain_tx_hash?.slice(0, 18)}...</code>
+          </div>
+        </div>
+      )}
+
+      {enrollError && (
+        <div className="alert-banner alert-danger" style={{ marginBottom: 20 }}>
+          <AlertTriangle size={18} />
+          <span>{enrollError}</span>
         </div>
       )}
 
@@ -48,95 +155,190 @@ export function PolicyDetailsPage() {
         {/* Core Terms */}
         <div className="card" style={{ gridColumn: "span 2" }}>
           <div className="card-header">
-            <h3 className="card-title">Policy Terms & Underwriting Wording</h3>
+            <h3 className="card-title">Policy Terms & Required Application Documents</h3>
             <span className="badge badge-approved">IRDAI Certified</span>
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 14, fontSize: "0.9rem" }}>
             <p>
-              This parametric policy utilizes verified meteorological data from authorized automated weather stations and on-farm IoT sensors. 
-              Payout disbursements are triggered algorithmically upon meeting or exceeding established weather indices.
+              This parametric policy utilizes verified meteorological data from authorized automated weather stations and on-farm IoT sensors.
+              Under PMFBY guidelines, farmers must submit land ownership/tenancy proof and sowing evidence when applying for coverage.
             </p>
 
             <div style={{ padding: 14, background: "var(--bg-subtle)", borderRadius: "var(--radius-sm)", borderLeft: "4px solid var(--color-primary)" }}>
               <div style={{ fontWeight: 700, color: "var(--color-primary)", marginBottom: 4 }}>
                 Primary Parametric Index Trigger:
               </div>
-              <div>{policy.triggerParameter}</div>
+              <div>{policy.triggerParam || policy.triggerParameter}</div>
             </div>
 
             <div className="grid-2">
-              <div>
-                <strong>Season Validity:</strong> {policy.season}
-              </div>
-              <div>
-                <strong>Policy Expiry:</strong> {policy.validUntil}
-              </div>
-              <div>
-                <strong>Deductible Rate:</strong> {policy.deductiblePercent}% of total damage assessment
-              </div>
-              <div>
-                <strong>Oracle Feeds:</strong> Automated Weather Station + Ground Probes
-              </div>
+              <div><strong>Season Validity:</strong> {policy.season}</div>
+              <div><strong>Policy Expiry:</strong> {policy.validUntil}</div>
+              <div><strong>Deductible Rate:</strong> {policy.deductible || policy.deductiblePercent || 10}% of total damage assessment</div>
+              <div><strong>Oracle Feeds:</strong> Open-Meteo + Ground Probes</div>
+            </div>
+
+            <div style={{ padding: 12, background: "var(--color-primary-soft)", borderRadius: "var(--radius-sm)", fontSize: "0.84rem" }}>
+              <strong style={{ color: "var(--color-primary)", display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
+                <FileCheck size={16} /> Mandatory Evidence Checklist While Applying:
+              </strong>
+              <ul style={{ margin: 0, paddingLeft: 18, color: "var(--text-main)", lineHeight: 1.6 }}>
+                <li>Land Record (RoR / Khata / Pahani / Survey Extract) matching registered plot</li>
+                <li>Crop Sowing Certificate or Geotagged Field Boundary Photo</li>
+                <li>Masked Aadhaar / DBT Bank Passbook for automated payout disbursement</li>
+              </ul>
             </div>
 
             <div style={{ padding: 12, background: "var(--color-info-soft)", borderRadius: "var(--radius-sm)", fontSize: "0.825rem", color: "var(--color-info)" }}>
               <Info size={16} style={{ display: "inline", verticalAlign: "middle", marginRight: 6 }} />
-              In accordance with Section 13 & 14, claims are anchored to the Hyperledger Fabric ledger to prevent duplicate settlements.
+              All uploaded policy documents are fingerprinted with SHA-256 and mapped to your Farmer ↔ Policy relationship record.
             </div>
           </div>
         </div>
 
-        {/* Premium & Coverage Estimator */}
+        {/* Real Enrollment & Document Upload Form */}
         <div className="card" style={{ gridColumn: "span 1" }}>
           <div className="card-header">
             <h3 className="card-title">
               <Calculator size={18} />
-              <span>Premium Calculator</span>
+              <span>Apply for Policy & Upload Docs</span>
             </h3>
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <div className="form-group">
-              <label className="form-label">Insured Land Area (Acres)</label>
-              <input
-                type="number"
-                step="0.5"
-                min="0.5"
-                max="100"
-                className="form-control"
-                value={selectedAcres}
-                onChange={(e) => setSelectedAcres(parseFloat(e.target.value) || 1)}
-              />
+          {!user ? (
+            <div style={{ fontSize: "0.86rem", color: "var(--text-muted)", lineHeight: 1.6 }}>
+              Sign in as a Farmer to bind one of your registered plots to this insurance policy and upload supporting land records.
+              <Link to="/auth/farmer" className="btn btn-primary" style={{ width: "100%", marginTop: 14, justifyContent: "center" }}>
+                Sign In / Voice Register as Farmer
+              </Link>
             </div>
-
-            <div style={{ padding: 12, background: "var(--bg-subtle)", borderRadius: "var(--radius-sm)" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6, fontSize: "0.85rem" }}>
-                <span style={{ color: "var(--text-muted)" }}>Total Season Premium:</span>
-                <strong style={{ fontSize: "1.05rem", color: "var(--color-primary)" }}>
-                  ₹{totalPremium.toLocaleString("en-IN")}
-                </strong>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem" }}>
-                <span style={{ color: "var(--text-muted)" }}>Maximum Payout Limit:</span>
-                <strong style={{ color: "var(--color-primary-light)" }}>
-                  ₹{maxPayout.toLocaleString("en-IN")}
-                </strong>
-              </div>
+          ) : farms.length === 0 ? (
+            <div style={{ fontSize: "0.86rem", color: "var(--text-muted)", lineHeight: 1.6 }}>
+              You need at least one registered agricultural plot before applying for policy coverage.
+              <Link to="/farms" className="btn btn-primary" style={{ width: "100%", marginTop: 14, justifyContent: "center" }}>
+                Register Farm Plot First
+              </Link>
             </div>
+          ) : (
+            <form onSubmit={handleApplySubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ fontSize: "0.8rem" }}>Select Farm Plot to Insure</label>
+                <select
+                  className="form-control"
+                  value={selectedFarm?.id || ""}
+                  onChange={(e) => setSelectedFarmId(e.target.value)}
+                >
+                  {farms.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name} ({f.surveyNo}, {f.area} Ac · {f.activeCrop})
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-            <button
-              type="button"
-              className="btn btn-primary"
-              style={{ width: "100%" }}
-              onClick={() => {
-                setEnrolledSuccess(true);
-                setTimeout(() => setEnrolledSuccess(false), 4000);
-              }}
-            >
-              Simulate Plot Enrollment
-            </button>
-          </div>
+              <div style={{ padding: 12, background: "var(--bg-subtle)", borderRadius: "var(--radius-sm)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4, fontSize: "0.83rem" }}>
+                  <span style={{ color: "var(--text-muted)" }}>Insured Area:</span>
+                  <strong>{effectiveAcres} Acres</strong>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4, fontSize: "0.83rem" }}>
+                  <span style={{ color: "var(--text-muted)" }}>Season Premium:</span>
+                  <strong style={{ color: "var(--color-primary)" }}>₹{totalPremium.toLocaleString("en-IN")}</strong>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.83rem" }}>
+                  <span style={{ color: "var(--text-muted)" }}>Max Coverage:</span>
+                  <strong style={{ color: "var(--color-primary-light)" }}>₹{maxPayout.toLocaleString("en-IN")}</strong>
+                </div>
+              </div>
+
+              {existingEnrollment ? (
+                <div className="alert-banner alert-success" style={{ fontSize: "0.82rem" }}>
+                  <ShieldCheck size={16} />
+                  <div>
+                    Already enrolled (Status: <strong>{existingEnrollment.status}</strong>, Docs:{" "}
+                    <strong>{existingEnrollment.documents?.length || 0}</strong>).
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label" style={{ fontSize: "0.8rem" }}>Document Category</label>
+                    <select
+                      className="form-control"
+                      value={docType}
+                      onChange={(e) => setDocType(e.target.value)}
+                    >
+                      {ENROLLMENT_DOC_TYPES.map((typeName) => (
+                        <option key={typeName} value={typeName}>{typeName}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label" style={{ fontSize: "0.8rem" }}>
+                      Upload Supporting Evidence / Land Docs *
+                    </label>
+                    <input
+                      type="file"
+                      multiple
+                      accept=".pdf,.jpg,.jpeg,.png,.webp"
+                      className="form-control"
+                      onChange={handleAddFiles}
+                    />
+                  </div>
+
+                  {attachedDocs.length > 0 && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      {attachedDocs.map((item, idx) => (
+                        <div
+                          key={`${item.file.name}-${idx}`}
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            padding: "8px 10px",
+                            background: "var(--bg-subtle)",
+                            borderRadius: "var(--radius-sm)",
+                            fontSize: "0.78rem",
+                            gap: 8,
+                          }}
+                        >
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {item.file.name}
+                            </div>
+                            <div style={{ color: "var(--text-muted)", fontSize: "0.72rem" }}>
+                              {item.documentType}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ padding: "4px 8px" }}
+                            onClick={() => handleRemoveDoc(idx)}
+                            aria-label="Remove document"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    style={{ width: "100%", justifyContent: "center" }}
+                    disabled={submitting}
+                  >
+                    <Upload size={16} />
+                    <span>{submitting ? "Submitting Application..." : "Apply & Submit Evidence"}</span>
+                  </button>
+                </>
+              )}
+            </form>
+          )}
         </div>
       </div>
     </div>

@@ -16,6 +16,7 @@ import { FarmDetailsPage } from "./pages/FarmDetailsPage";
 import { CropRegistrationPage } from "./pages/CropRegistrationPage";
 import { PolicyListingPage } from "./pages/PolicyListingPage";
 import { PolicyDetailsPage } from "./pages/PolicyDetailsPage";
+import { InsuranceRelationshipsPage } from "./pages/InsuranceRelationshipsPage";
 import { ClaimSubmissionWizard } from "./pages/ClaimSubmissionWizard";
 import { EvidenceUploadPage } from "./pages/EvidenceUploadPage";
 import { ClaimTrackingPage } from "./pages/ClaimTrackingPage";
@@ -64,6 +65,14 @@ function AppShell() {
           {/* Public Policy Directory */}
           <Route path="/policies" element={<PolicyListingPage />} />
           <Route path="/policies/:policyId" element={<PolicyDetailsPage />} />
+          <Route
+            path="/enrollments"
+            element={
+              <ProtectedRoute allowedRoles={["FARMER", "INSURER", "ADMIN", "AUDITOR"]}>
+                <InsuranceRelationshipsPage />
+              </ProtectedRoute>
+            }
+          />
 
           {/* Farmer Protected Modules */}
           <Route

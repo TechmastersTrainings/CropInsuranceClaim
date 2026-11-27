@@ -42,3 +42,21 @@ class PolicyEnrollment(Base):
     farmer = relationship("User", back_populates="enrollments")
     farm_plot = relationship("FarmPlot", back_populates="enrollments")
     policy = relationship("InsurancePolicy", back_populates="enrollments")
+    documents = relationship("EnrollmentDocument", back_populates="enrollment", cascade="all, delete-orphan")
+
+
+class EnrollmentDocument(Base):
+    __tablename__ = "enrollment_documents"
+
+    id = Column(Integer, primary_key=True, index=True)
+    enrollment_id = Column(Integer, ForeignKey("policy_enrollments.id", ondelete="CASCADE"), nullable=False, index=True)
+    farmer_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    document_type = Column(String(120), nullable=False)
+    filename = Column(String(255), nullable=False)
+    file_path = Column(String(500), nullable=False)
+    sha256_hash = Column(String(64), nullable=False, index=True)
+    file_size_bytes = Column(Integer, default=0)
+    verified_status = Column(String(50), default="PENDING_REVIEW")
+    uploaded_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    enrollment = relationship("PolicyEnrollment", back_populates="documents")

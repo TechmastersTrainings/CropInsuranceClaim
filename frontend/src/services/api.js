@@ -1,6 +1,15 @@
 // API client connecting the React frontend to the FastAPI backend service
 
-const API_BASE_URL = "http://127.0.0.1:8000/api/v1";
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api/v1";
+
+function formatApiError(err, fallback) {
+  if (!err || !err.detail) return fallback;
+  if (typeof err.detail === "string") return err.detail;
+  if (Array.isArray(err.detail) && err.detail.length > 0) {
+    return err.detail.map((item) => item.msg || JSON.stringify(item)).join("; ");
+  }
+  return fallback;
+}
 
 function getAuthHeaders() {
   const token = localStorage.getItem("agrishield_token");
@@ -28,8 +37,8 @@ export async function loginUser(email, password) {
     body: JSON.stringify({ email, password })
   });
   if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.detail || "Authentication failed");
+    const err = await res.json().catch(() => ({}));
+    throw new Error(formatApiError(err, "Authentication failed"));
   }
   const data = await res.json();
   if (data.access_token) {
@@ -45,8 +54,8 @@ export async function registerUser(userData) {
     body: JSON.stringify(userData)
   });
   if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.detail || "Registration failed");
+    const err = await res.json().catch(() => ({}));
+    throw new Error(formatApiError(err, "Registration failed"));
   }
   return await res.json();
 }
@@ -178,6 +187,103 @@ export async function evaluateParametricPayout(sumInsured, lossPercentage, deduc
     })
   });
   if (!res.ok) throw new Error("Failed to evaluate parametric payout");
+  return await res.json();
+}
+
+export async function evaluateCropLoss(payload) {
+  const res = await fetch(`${API_BASE_URL}/claims/evaluate-crop-loss`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(formatApiError(err, "Failed to evaluate crop loss"));
+  }
+  return await res.json();
+}
+
+export async function evaluateClaimCropLoss(claimId, payload = {}) {
+  const res = await fetch(`${API_BASE_URL}/claims/${claimId}/evaluate-crop-loss`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(formatApiError(err, "Failed to evaluate claim weather & yield loss"));
+  }
+  return await res.json();
+}
+
+export async function fetchYieldBenchmarks() {
+  const res = await fetch(`${API_BASE_URL}/claims/yield-benchmarks`);
+  if (!res.ok) throw new Error("Failed to fetch yield benchmarks");
+  return await res.json();
+}
+
+export async function fetchEnrollments() {
+  const res = await fetch(`${API_BASE_URL}/enrollments`, {
+    headers: getAuthHeaders()
+  });
+  if (!res.ok) throw new Error("Failed to fetch policy enrollments");
+  return await res.json();
+}
+
+export async function applyForPolicyWithDocs(formData) {
+  const token = localStorage.getItem("agrishield_token");
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  const res = await fetch(`${API_BASE_URL}/enrollments/apply`, {
+    method: "POST",
+    headers,
+    body: formData
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(formatApiError(err, "Failed to submit insurance application"));
+  }
+  return await res.json();
+}
+
+export async function fetchFarmerInsuranceRelationships() {
+  const res = await fetch(`${API_BASE_URL}/relationships/farmer-insurance`, {
+    headers: getAuthHeaders()
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(formatApiError(err, "Failed to load farmer-insurance relationships"));
+  }
+  return await res.json();
+}
+
+export async function verifyEnrollmentDocs(enrollmentId, enrollmentStatus = "ACTIVE", documentStatus = "VERIFIED") {
+  const res = await fetch(`${API_BASE_URL}/enrollments/${enrollmentId}/verify`, {
+    method: "PATCH",
+    headers: getAuthHeaders(),
+    body: JSON.stringify({
+      enrollment_status: enrollmentStatus,
+      document_status: documentStatus
+    })
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(formatApiError(err, "Failed to verify enrollment documents"));
+  }
+  return await res.json();
+}
+
+export async function uploadClaimEvidence(claimId, formData) {
+  const token = localStorage.getItem("agrishield_token");
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  const res = await fetch(`${API_BASE_URL}/claims/${claimId}/evidence`, {
+    method: "POST",
+    headers,
+    body: formData
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(formatApiError(err, "Failed to upload claim evidence"));
+  }
   return await res.json();
 }
 

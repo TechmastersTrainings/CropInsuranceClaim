@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Activity, ShieldAlert, CheckCircle2, AlertTriangle, FileText, Info, Play, Loader2, Sparkles, Database } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { assessClaim } from "../services/api";
+import { CropLossAnalyzerCard } from "../components/CropLossAnalyzerCard";
 
 export function AIAssessmentPage() {
   const { claims, updateClaimAIAssessment, backendConnected } = useApp();
@@ -232,6 +233,11 @@ export function AIAssessmentPage() {
             In compliance with Section 10.C, algorithmic indicators are advisory. Legal insurance payout decisions are issued exclusively by authorized Insurance Officers.
           </p>
         </div>
+      </div>
+
+      {/* Live Weather Oracle & Yield Shortfall Loss Engine */}
+      <div style={{ marginBottom: 24 }}>
+        <CropLossAnalyzerCard key={claim?.id || "none"} claim={claim} />
       </div>
 
       {/* Multi-Evidence Fusion Summary */}
