@@ -12,7 +12,7 @@ def test_apply_policy_requires_document_and_maps_relationship(client, farmer_tok
         data={"farm_plot_id": "1", "policy_id": "3", "document_types": "Land Record (RoR / Khata)"},
         headers=farmer_headers,
     )
-    assert missing_res.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert missing_res.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
     # Apply with real supporting documents
     land_doc_bytes = b"ROR-KHATA-SY442-1B-VERIFIED-LAND-RECORD"

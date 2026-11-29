@@ -1,32 +1,37 @@
 import React, { useState } from "react";
-import { Upload, FileCheck, CheckCircle2, Shield, Image, FileText, Trash2, Hash } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { Upload, FileCheck, CheckCircle2, Shield, Image, FileText, Hash } from "lucide-react";
+import { useApp } from "../context/useApp";
 import { uploadClaimEvidence } from "../services/api";
 
+const EVIDENCE_TYPES = [
+  { value: "Field Foliage / Crop Damage Photo", label: "Field Foliage / Crop Damage Photo" },
+  { value: "Drone Orthomosaic Map", label: "Drone Orthomosaic Map" },
+  { value: "Ground Soil Test Certificate", label: "Ground Soil Test Certificate" },
+  { value: "Pahani / RTC Cadastral Title", label: "Pahani / RTC Cadastral Title" }
+];
+
 export function EvidenceUploadPage() {
-  const { claims } = useApp();
-  const [selectedClaimId, setSelectedClaimId] = useState(claims[0]?.id || "");
-  const [uploadSuccess, setUploadSuccess] = useState(false);
+  const { claims, refreshAll } = useApp();
+  const [selectedClaimId, setSelectedClaimId] = useState("");
+  const [uploadSuccess, setUploadSuccess] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState(null);
-
-  const [filesList, setFilesList] = useState([]);
   const [selectedFile, setSelectedFile] = useState(null);
-  const [evidenceCategory, setEvidenceCategory] = useState("photo");
+  const [evidenceType, setEvidenceType] = useState(EVIDENCE_TYPES[0].value);
+  const [gpsCoordinates, setGpsCoordinates] = useState("");
 
-  const handleSimulateUpload = async (e) => {
+  const claim = claims.find((c) => c.id === selectedClaimId) || claims[0] || null;
+  const evidenceItems = claim?.evidence || [];
+
+  const handleUpload = async (e) => {
     e.preventDefault();
     setUploadError(null);
-    const targetClaim = claims.find((c) => c.id === selectedClaimId) || claims[0];
-    const typeLabel =
-      evidenceCategory === "photo"
-        ? "Foliage Wilting Photo"
-        : evidenceCategory === "drone"
-          ? "Drone Orthomosaic Map"
-          : evidenceCategory === "soil"
-            ? "Soil Test Certificate"
-            : "Cadastral Land Title";
+    setUploadSuccess(null);
 
+    if (!claim?.backendId) {
+      setUploadError("No claim is available for evidence upload — file a claim first.");
+      return;
+    }
     if (!selectedFile) {
       setUploadError("Please choose a file to upload.");
       return;
@@ -34,35 +39,18 @@ export function EvidenceUploadPage() {
 
     setUploading(true);
     try {
-      let sha256 = "";
-      let filename = selectedFile.name;
-      if (targetClaim?.backendId) {
-        const fd = new FormData();
-        fd.append("file", selectedFile);
-        fd.append("evidence_type", typeLabel);
-        fd.append("gps_coordinates", "15.3647° N, 75.1240° E");
-        const uploaded = await uploadClaimEvidence(targetClaim.backendId, fd);
-        sha256 = uploaded.sha256_hash;
-        filename = uploaded.filename;
-      } else {
-        sha256 = Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
-      }
+      const formData = new FormData();
+      formData.append("file", selectedFile);
+      formData.append("evidence_type", evidenceType);
+      formData.append("gps_coordinates", gpsCoordinates.trim());
 
-      const newDoc = {
-        id: `EV-0${filesList.length + 1}`,
-        filename,
-        size: `${(selectedFile.size / (1024 * 1024)).toFixed(2)} MB`,
-        gps: "In-situ field coordinates",
-        timestamp: new Date().toLocaleString(),
-        sha256,
-        type: typeLabel
-      };
-      setFilesList([newDoc, ...filesList]);
+      const uploaded = await uploadClaimEvidence(claim.backendId, formData);
+      setUploadSuccess(uploaded?.sha256_hash || "Evidence uploaded.");
       setSelectedFile(null);
-      setUploadSuccess(true);
-      setTimeout(() => setUploadSuccess(false), 3500);
+      setGpsCoordinates("");
+      await refreshAll();
     } catch (err) {
-      setUploadError(err.message || "Failed to upload evidence file");
+      setUploadError(err?.message || "Failed to upload evidence file.");
     } finally {
       setUploading(false);
     }
@@ -74,18 +62,18 @@ export function EvidenceUploadPage() {
         <div>
           <h1 className="page-title">
             <Upload size={28} />
-            <span>Claim Evidence & Geotagged Proof Upload</span>
+            <span>Claim Evidence Upload</span>
           </h1>
           <p className="page-subtitle">
-            Secure off-chain document repository with cryptographic SHA-256 fingerprinting on Hyperledger Fabric.
+            Upload evidence files to the backend. The returned SHA-256 fingerprint is displayed exactly as stored.
           </p>
         </div>
       </div>
 
       {uploadSuccess && (
-        <div className="alert-banner alert-success">
+        <div className="alert-banner alert-success" style={{ marginBottom: 16 }}>
           <CheckCircle2 size={18} />
-          <span>Evidence item uploaded, SHA-256 hash computed, and cryptographic receipt generated.</span>
+          <span>Evidence uploaded. SHA-256: {uploadSuccess}</span>
         </div>
       )}
 
@@ -96,26 +84,29 @@ export function EvidenceUploadPage() {
       )}
 
       <div className="grid-3" style={{ marginBottom: 24 }}>
-        {/* Upload Form Box */}
         <div className="card" style={{ gridColumn: "span 1" }}>
           <div className="card-header">
             <h3 className="card-title">Upload New Evidence</h3>
           </div>
 
-          <form onSubmit={handleSimulateUpload}>
+          <form onSubmit={handleUpload}>
             <div className="form-group">
-              <label className="form-label">Link to Claim ID</label>
+              <label className="form-label">Link to Claim</label>
               <select
                 className="form-control"
-                value={selectedClaimId}
-                onChange={(e) => setSelectedClaimId(e.target.value)}
+                value={selectedClaimId || claim?.id || ""}
+                onChange={(e) => {
+                  setSelectedClaimId(e.target.value);
+                  setUploadSuccess(null);
+                  setUploadError(null);
+                }}
               >
                 {claims.length === 0 ? (
-                  <option value="">No Active Claims Found</option>
+                  <option value="">No claims yet — file a claim first</option>
                 ) : (
                   claims.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.id} — {c.crop} ({c.status})
+                      {c.id} — {c.status}
                     </option>
                   ))
                 )}
@@ -124,16 +115,22 @@ export function EvidenceUploadPage() {
 
             <div className="form-group">
               <label className="form-label">Evidence Category</label>
-              <select
-                className="form-control"
-                value={evidenceCategory}
-                onChange={(e) => setEvidenceCategory(e.target.value)}
-              >
-                <option value="photo">Field Foliage / Crop Damage Photo</option>
-                <option value="drone">Drone Orthomosaic Map</option>
-                <option value="soil">Ground Soil Test Certificate</option>
-                <option value="revenue">Pahani / RTC Cadastral Title</option>
+              <select className="form-control" value={evidenceType} onChange={(e) => setEvidenceType(e.target.value)}>
+                {EVIDENCE_TYPES.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
               </select>
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">GPS Coordinates (optional)</label>
+              <input
+                type="text"
+                className="form-control"
+                value={gpsCoordinates}
+                onChange={(e) => setGpsCoordinates(e.target.value)}
+                placeholder="Leave blank if unavailable"
+              />
             </div>
 
             <div className="form-group">
@@ -150,38 +147,37 @@ export function EvidenceUploadPage() {
               )}
             </div>
 
-            <button type="submit" className="btn btn-primary" style={{ width: "100%", marginTop: 8 }} disabled={uploading}>
-              <Upload size={16} /> {uploading ? "Uploading..." : "Upload & Fingerprint Evidence"}
+            <button type="submit" className="btn btn-primary" style={{ width: "100%", marginTop: 8 }} disabled={uploading || claims.length === 0}>
+              <Upload size={16} /> {uploading ? "Uploading..." : "Upload Evidence"}
             </button>
           </form>
 
           <div style={{ marginTop: 16, padding: 12, background: "var(--color-info-soft)", borderRadius: "var(--radius-sm)", fontSize: "0.78rem", color: "var(--color-info)" }}>
             <Shield size={14} style={{ display: "inline", marginRight: 4 }} />
-            In compliance with Section 13, raw heavy media files are stored off-chain while only cryptographic content hashes are registered to the smart contract.
+            Files are stored off-chain. The backend computes and anchors the SHA-256 fingerprint.
           </div>
         </div>
 
-        {/* Existing Evidence List */}
         <div className="card" style={{ gridColumn: "span 2" }}>
           <div className="card-header">
-            <h3 className="card-title">Registered Evidence Inventory ({filesList.length} Items)</h3>
+            <h3 className="card-title">Evidence on Record ({evidenceItems.length})</h3>
           </div>
 
-          {filesList.length === 0 ? (
+          {evidenceItems.length === 0 ? (
             <div style={{ textAlign: "center", padding: "40px 16px", color: "var(--text-muted)" }}>
               <FileCheck size={40} style={{ margin: "0 auto 12px", opacity: 0.5 }} />
               <div style={{ fontWeight: 600, fontSize: "0.95rem", color: "var(--text-main)", marginBottom: 4 }}>
-                No Evidence Documents Uploaded Yet
+                No evidence yet — upload a file for the selected claim
               </div>
               <div style={{ fontSize: "0.82rem" }}>
-                Select a claim and upload field photos or land records using the form on the left.
+                {claim ? `Claim: ${claim.id}` : "No claim exists yet."}
               </div>
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              {filesList.map((f) => (
+              {evidenceItems.map((item) => (
                 <div
-                  key={f.id}
+                  key={item.id || item.filename}
                   style={{
                     padding: "14px 16px",
                     borderRadius: "var(--radius-sm)",
@@ -200,15 +196,15 @@ export function EvidenceUploadPage() {
                       background: "var(--color-primary-soft)",
                       color: "var(--color-primary)"
                     }}>
-                      {f.filename.endsWith(".pdf") ? <FileText size={22} /> : <Image size={22} />}
+                      {item.filename?.endsWith(".pdf") ? <FileText size={22} /> : <Image size={22} />}
                     </div>
                     <div>
-                      <div style={{ fontWeight: 600, fontSize: "0.925rem" }}>{f.filename}</div>
+                      <div style={{ fontWeight: 600, fontSize: "0.925rem" }}>{item.filename || "Unnamed evidence"}</div>
                       <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginTop: 2 }}>
-                        {f.type} | Size: {f.size} | Timestamp: {f.timestamp}
+                        {item.type || "Unspecified"} | Uploaded: {item.timestamp || "—"}
                       </div>
                       <div style={{ fontSize: "0.78rem", color: "var(--color-primary-light)", marginTop: 2 }}>
-                        Geotag: {f.gps}
+                        GPS: {item.gps || "Not recorded"}
                       </div>
                       <div style={{
                         display: "flex",
@@ -219,12 +215,12 @@ export function EvidenceUploadPage() {
                         fontFamily: "var(--font-mono)",
                         marginTop: 4
                       }}>
-                        <Hash size={12} /> SHA-256: {f.sha256}
+                        <Hash size={12} /> SHA-256: {item.sha256 || "Not available"}
                       </div>
                     </div>
                   </div>
 
-                  <span className="badge badge-approved">Hash Anchored</span>
+                  <span className="badge badge-approved">Recorded</span>
                 </div>
               ))}
             </div>

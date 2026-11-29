@@ -8,11 +8,30 @@
 |---|---|---|
 | `pytest` (installed from `backend/requirements.txt`) | Could not start: `ModuleNotFoundError: pymysql` while loading conftest | **94 / 94 passed** |
 | Live HTTP run (real uvicorn + simulator + injector) | not runnable | **24 / 24 checks passed** |
-| `npm run build` / `npm run lint` | build OK | build OK, lint exit 0 (warnings only) |
+| `npm run build` / `npm run lint` | build OK | build OK with code-split chunks (max 377 kB), lint 0 warnings / 0 errors |
 | JS CRC32 vs Python CRC32 vs firmware token | n/a (CRC never checked) | identical (`CRC32-1B3D3843` test vector) |
 | Go chaincode | not compiled | **still not compiled** (no Go toolchain on this machine) |
 
 Test distribution: Backend 66 · AI 13 · Blockchain 8 · IoT 7.
+
+## Follow-up remediation (30 Nov 2026)
+
+The issues raised after the first test pass were addressed:
+
+- Only one account is bootstrapped (`techmastersinnovations@gmail.com`); no demo users, crops,
+  policies, plots, devices, claims, telemetry or ledger rows are seeded.
+- Telemetry ingestion is authenticated by default: `X-Device-Key` is mandatory, an unset
+  `IOT_INGEST_API_KEY` disables ingestion (503), and unknown devices are rejected.
+- Admin crop/policy/user screens are wired to the real APIs; frontend mock fallbacks and fake
+  success paths were removed. Oxlint is clean (0 warnings) and the production bundle is split
+  into React/router/charts/icons/vendor chunks (no chunk exceeds 500 kB).
+- Ledger verification now covers all metadata columns and validates a secret-keyed HMAC;
+  evidence uploads are served from `/uploads`; Alembic migrations are initialised.
+- CI validates the Go chaincode build and Docker Compose configuration. Test setup is
+  reproducible via `scripts/setup_dev.*`.
+
+The browser pane remained disconnected in this session, so visual UI interaction was not
+re-tested; frontend verification is lint/build plus API route-contract checks.
 
 ## Gaps found and fixed
 

@@ -3,15 +3,9 @@ import { Link } from "react-router-dom";
 import {
   ShieldCheck,
   PhoneCall,
-  ExternalLink,
-  Lock,
-  Cpu,
-  Layers,
-  Sprout,
-  Activity,
-  Heart
+  Lock
 } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { useApp } from "../context/useApp";
 
 export function Footer() {
   const { user, isOnline } = useApp();

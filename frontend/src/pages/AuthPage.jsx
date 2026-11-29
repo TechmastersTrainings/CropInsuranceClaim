@@ -1,28 +1,17 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import {
   ShieldCheck,
-  User,
-  Lock,
-  Mail,
   ArrowRight,
-  ShieldAlert,
-  Phone,
-  MapPin,
   Sprout,
   Check,
-  Compass,
   AlertTriangle,
-  UserCheck,
   Building2,
-  FileBadge,
-  KeyRound,
   Layers,
-  HelpCircle,
   Mic
 } from "lucide-react";
-import { useApp } from "../context/AppContext";
-import { useLocale } from "../locales";
+import { useApp } from "../context/useApp";
+import { useLocale } from "../locales/useLocale";
 import { loginUser, registerUser } from "../services/api";
 import { VoiceRegistrationWizard } from "../components/VoiceRegistrationWizard";
 import { speakPrompt } from "../utils/voiceParser";
@@ -77,7 +66,7 @@ export function AuthPage() {
     ? targetRole.toUpperCase()
     : "FARMER";
 
-  const [activeRole, setActiveRole] = useState(initialRole);
+  const [manualRole, setManualRole] = useState(initialRole);
   const [authMode, setAuthMode] = useState("login"); // "login" | "register"
 
   // Common fields (strictly empty defaults)
@@ -116,15 +105,11 @@ export function AuthPage() {
   const [successMessage, setSuccessMessage] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  // Sync role if URL route changes
-  useEffect(() => {
-    if (targetRole) {
-      const match = Object.keys(ROLE_METADATA).find(
-        k => k.toLowerCase() === targetRole.toLowerCase()
-      );
-      if (match) setActiveRole(match);
-    }
-  }, [targetRole]);
+  // The URL decides the role when present; manual tab selections apply otherwise.
+  const routeRoleMatch = targetRole
+    ? Object.keys(ROLE_METADATA).find(k => k.toLowerCase() === String(targetRole).toLowerCase())
+    : null;
+  const activeRole = routeRoleMatch || manualRole;
 
   const activeMeta = ROLE_METADATA[activeRole] || ROLE_METADATA.FARMER;
   const ActiveIcon = activeMeta.icon;
@@ -136,24 +121,24 @@ export function AuthPage() {
 
     try {
       const res = await loginUser(email, password);
+      const serverUser = res.user;
+      if (!serverUser?.role) {
+        throw new Error("The server did not return a user role. Sign in was not completed.");
+      }
+
       const loggedUser = {
-        id: res.user?.id || 1,
-        name: res.user?.full_name || fullName || (email ? email.split("@")[0] : "Authenticated User"),
-        email: res.user?.email || email,
-        role: res.user?.role || activeRole,
-        phone: res.user?.phone || phone || "",
-        state: res.user?.state || farmerState || "",
-        district: res.user?.district || farmerDistrict || "",
-        aadhaarMasked: res.user?.aadhaar_masked || (farmerAadhaar4 ? `XXXX-XXXX-${farmerAadhaar4}` : ""),
-        crop: farmerCrop,
-        acres: farmerAcres,
-        company: insurerCompany,
-        licenseId: insurerLicense,
-        agency: auditorAgency
+        id: serverUser.id,
+        name: serverUser.full_name,
+        email: serverUser.email,
+        role: serverUser.role,
+        phone: serverUser.phone || "",
+        state: serverUser.state || "",
+        district: serverUser.district || "",
+        aadhaarMasked: serverUser.aadhaar_masked || ""
       };
 
       // The role comes from the server-issued account, not from the portal tab that was selected
-      const serverRole = (loggedUser.role || activeRole).toUpperCase();
+      const serverRole = String(serverUser.role).toUpperCase();
       loginUserSession(loggedUser, serverRole);
       setSuccessMessage(`Authentication successful! Welcome, ${loggedUser.name}.`);
 
@@ -221,7 +206,7 @@ export function AuthPage() {
         survey: farmerSurvey,
         crop: farmerCrop,
         acres: farmerAcres,
-        aadhaarMasked: newUserRes.aadhaar_masked || (farmerAadhaar4 ? `XXXX-XXXX-${farmerAadhaar4}` : ""),
+        aadhaarMasked: newUserRes.aadhaar_masked || "",
         company: insurerCompany,
         licenseId: insurerLicense,
         division: adminDivision,
@@ -273,8 +258,8 @@ export function AuthPage() {
         taluk: voiceData.farmerVillage,
         district: voiceData.farmerDistrict,
         state: voiceData.farmerState,
-        soilType: "Loamy Soil",
-        irrigation: "Rainfed / Borewell",
+        soilType: "",
+        irrigation: "",
         activeCrop: voiceData.farmerCrop
       });
 
@@ -338,7 +323,7 @@ export function AuthPage() {
                 key={meta.key}
                 type="button"
                 onClick={() => {
-                  setActiveRole(meta.key);
+                  setManualRole(meta.key);
                   if (meta.key !== "FARMER" && authMode === "voice") {
                     setAuthMode("login");
                   }
@@ -734,15 +719,13 @@ export function AuthPage() {
                       required
                     >
                       <option value="">-- Select Cultivated Crop --</option>
-                      <option value="Cotton">Cotton (Gossypium hirsutum)</option>
-                      <option value="Paddy (Rice)">Paddy / Rice (Oryza sativa)</option>
-                      <option value="Maize">Maize (Zea mays)</option>
-                      <option value="Soybean">Soybean (Glycine max)</option>
-                      <option value="Wheat">Wheat (Triticum aestivum)</option>
-                      <option value="Pulses">Pulses (Cajanus cajan)</option>
-                      <option value="Sugarcane">Sugarcane (Saccharum)</option>
-                      <option value="Vegetables">Vegetables (Horticulture)</option>
-                      <option value="Fruits">Fruits (Orchard)</option>
+                      {crops.length === 0 ? (
+                        <option value="" disabled>No crops in registry yet</option>
+                      ) : (
+                        crops.map((c) => (
+                          <option key={c.id} value={c.name}>{c.name}{c.season ? ` (${c.season})` : ""}</option>
+                        ))
+                      )}
                     </select>
                   </div>
 
@@ -788,19 +771,14 @@ export function AuthPage() {
 
                 <div className="form-group" style={{ marginBottom: 10 }}>
                   <label className="form-label" style={{ fontSize: "0.75rem" }}>Insurance Organization</label>
-                  <select
+                  <input
+                    type="text"
                     className="form-control"
+                    placeholder="Enter organization name"
                     value={insurerCompany}
                     onChange={(e) => setInsurerCompany(e.target.value)}
                     required
-                  >
-                    <option value="">-- Select Insurance Organization --</option>
-                    <option value="National Agriculture Insurance Company (NAIC)">National Agriculture Insurance Company (NAIC)</option>
-                    <option value="Agriculture Insurance Company of India (AIC)">Agriculture Insurance Company of India (AIC)</option>
-                    <option value="HDFC ERGO General Insurance">HDFC ERGO General Insurance</option>
-                    <option value="ICICI Lombard General Insurance">ICICI Lombard General Insurance</option>
-                    <option value="Bajaj Allianz General Insurance">Bajaj Allianz General Insurance</option>
-                  </select>
+                  />
                 </div>
 
                 <div className="grid-2" style={{ gap: 10, marginBottom: 10 }}>

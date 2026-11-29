@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { AlertTriangle, ShieldAlert, FolderOpen, RefreshCw, CheckCircle, FileQuestion, ServerCrash } from "lucide-react";
+import { AlertTriangle, ShieldAlert, FolderOpen, RefreshCw, FileQuestion, ServerCrash } from "lucide-react";
 import { Link } from "react-router-dom";
 
 export function SystemStatesPage() {
@@ -14,7 +14,7 @@ export function SystemStatesPage() {
             <span>Screen 25: System Diagnostics & View States</span>
           </h1>
           <p className="page-subtitle">
-            Demonstration of resilient UI states: Loading skeletons, Empty datasets, Unauthorized RBAC (403), 404 Not Found, and Error handling.
+            Reference view states used across the platform: loading, empty, unauthorized, not found and backend error.
           </p>
         </div>
       </div>
@@ -57,8 +57,8 @@ export function SystemStatesPage() {
       {activeTab === "loading" && (
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title">Simulated Telemetry Ingestion Skeleton</h3>
-            <span className="badge badge-review">Fetching Remote Oracle...</span>
+            <h3 className="card-title">Loading State</h3>
+            <span className="badge badge-review">Loading data</span>
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -88,10 +88,10 @@ export function SystemStatesPage() {
             <FolderOpen size={48} />
           </div>
           <h3 style={{ fontSize: "1.25rem", color: "var(--text-main)", marginBottom: 8 }}>
-            No Crop Insurance Claims Recorded
+            No claims yet — file a claim to populate this view
           </h3>
           <p style={{ maxWidth: 440, margin: "0 auto 20px", color: "var(--text-muted)", fontSize: "0.9rem" }}>
-            You have not submitted any claims for this growing season. Active plots are continuously monitored by satellite and on-farm sensors.
+            Claims are loaded from the backend once you sign in. This is the empty state shown when no records are returned.
           </p>
           <Link to="/claim-wizard" className="btn btn-primary">
             File New Claim Now
@@ -163,13 +163,13 @@ export function SystemStatesPage() {
             <ServerCrash size={48} />
           </div>
           <h3 style={{ fontSize: "1.25rem", color: "var(--color-danger)", marginBottom: 8 }}>
-            500 - Oracle Gateway Synchronization Timeout
+            500 - Backend Request Failed
           </h3>
           <p style={{ maxWidth: 480, margin: "0 auto 20px", color: "var(--text-muted)", fontSize: "0.9rem" }}>
-            External weather satellite provider connection timed out. System has automatically fallen back to localized on-farm ESP32 sensor telemetry buffer.
+            The backend returned an error. No fallback data is displayed; retry the request or check connectivity.
           </p>
           <button className="btn btn-secondary" onClick={() => setActiveTab("loading")}>
-            Retry Telemetry Ingestion
+            Retry Request
           </button>
         </div>
       )}

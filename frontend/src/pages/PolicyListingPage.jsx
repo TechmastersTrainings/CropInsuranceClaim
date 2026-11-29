@@ -1,16 +1,22 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
-import { FileText, Shield, CheckCircle, ArrowRight, Filter, Search } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { FileText, ArrowRight, Filter, Search } from "lucide-react";
+import { useApp } from "../context/useApp";
 
 export function PolicyListingPage() {
   const { policies } = useApp();
   const [filterCrop, setFilterCrop] = useState("ALL");
   const [search, setSearch] = useState("");
 
-  const filtered = policies.filter(p => {
-    const matchCrop = filterCrop === "ALL" || p.crop.toLowerCase().includes(filterCrop.toLowerCase());
-    const matchSearch = p.title.toLowerCase().includes(search.toLowerCase()) || p.provider.toLowerCase().includes(search.toLowerCase());
+  const cropOptions = [...new Set(policies.map((p) => p.crop).filter(Boolean))].sort();
+  const query = search.toLowerCase();
+  const filtered = policies.filter((p) => {
+    const matchCrop = filterCrop === "ALL" || p.crop === filterCrop;
+    const matchSearch =
+      (p.title || "").toLowerCase().includes(query) ||
+      (p.provider || "").toLowerCase().includes(query) ||
+      (p.policyCode || "").toLowerCase().includes(query) ||
+      (p.triggerParameter || "").toLowerCase().includes(query);
     return matchCrop && matchSearch;
   });
 
@@ -53,17 +59,30 @@ export function PolicyListingPage() {
               onChange={(e) => setFilterCrop(e.target.value)}
             >
               <option value="ALL">All Crops</option>
-              <option value="Cotton">Cotton</option>
-              <option value="Paddy">Paddy (Rice)</option>
-              <option value="Soybean">Soybean</option>
+              {cropOptions.map((crop) => (
+                <option key={crop} value={crop}>{crop}</option>
+              ))}
             </select>
           </div>
         </div>
       </div>
 
       {/* Policies Grid */}
-      <div className="grid-3">
-        {filtered.map((policy) => (
+      {filtered.length === 0 ? (
+        <div className="card" style={{ textAlign: "center", padding: "40px 20px" }}>
+          <FileText size={40} style={{ color: "var(--text-muted)", margin: "0 auto 12px" }} />
+          <h3 style={{ fontSize: "1.1rem", fontWeight: 700, marginBottom: 6 }}>
+            {policies.length === 0 ? "No policies yet — add one in Policy Config" : "No policies match the current filters"}
+          </h3>
+          <p style={{ color: "var(--text-muted)", fontSize: "0.88rem", maxWidth: 420, margin: "0 auto" }}>
+            {policies.length === 0
+              ? "Policies are loaded from the backend registry."
+              : "Clear the search or select a different crop."}
+          </p>
+        </div>
+      ) : (
+        <div className="grid-3">
+          {filtered.map((policy) => (
           <div key={policy.id} className="card" style={{ display: "flex", flexDirection: "column" }}>
             <div className="card-header">
               <div>
@@ -87,11 +106,11 @@ export function PolicyListingPage() {
               </div>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ color: "var(--text-muted)" }}>Premium Rate:</span>
-                <strong style={{ color: "var(--color-primary)" }}>₹{policy.premiumPerAcre.toLocaleString()} / Acre</strong>
+                <strong style={{ color: "var(--color-primary)" }}>₹{Number(policy.premiumPerAcre || 0).toLocaleString()} / Acre</strong>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ color: "var(--text-muted)" }}>Max Coverage:</span>
-                <strong style={{ color: "var(--color-primary-light)" }}>₹{policy.coveragePerAcre.toLocaleString()} / Acre</strong>
+                <strong style={{ color: "var(--color-primary-light)" }}>₹{Number(policy.coveragePerAcre || 0).toLocaleString()} / Acre</strong>
               </div>
 
               {/* Parametric Trigger Summary */}
@@ -120,8 +139,9 @@ export function PolicyListingPage() {
               </Link>
             </div>
           </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

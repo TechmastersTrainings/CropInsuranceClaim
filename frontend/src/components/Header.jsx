@@ -1,11 +1,11 @@
 import React from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ShieldCheck, Bell, Wifi, WifiOff, Globe, LogOut, LogIn, UserPlus, LayoutDashboard } from "lucide-react";
-import { useApp } from "../context/AppContext";
-import { useLocale } from "../locales";
+import { useApp } from "../context/useApp";
+import { useLocale } from "../locales/useLocale";
 
 export function Header() {
-  const { user, logoutUserSession, isOnline, demoMode, notifications } = useApp();
+  const { user, logoutUserSession, isOnline, notifications } = useApp();
   const { lang, setLang, t } = useLocale();
   const navigate = useNavigate();
   const unreadCount = notifications.filter(n => !n.read).length;
@@ -125,7 +125,7 @@ export function Header() {
           borderRadius: "var(--radius-pill)"
         }}>
           {isOnline ? <Wifi size={13} /> : <WifiOff size={13} />}
-          <span>{isOnline ? "Online" : "Offline (Queued)"}</span>
+          <span>{isOnline ? "Online" : "Offline"}</span>
         </div>
 
         {/* Language Selector */}
@@ -207,11 +207,11 @@ export function Header() {
               justifyContent: "center",
               fontSize: "0.82rem"
             }}>
-              {user.name ? user.name.charAt(0).toUpperCase() : "U"}
+              {(user.name || user.email || "U").charAt(0).toUpperCase()}
             </div>
             <div>
               <div style={{ fontSize: "0.82rem", fontWeight: 700, lineHeight: 1.2, color: "var(--text-main)" }}>
-                {user.name}
+                {user.name || user.email}
               </div>
               <div style={{ fontSize: "0.68rem", color: roleInfo?.color, fontWeight: 600 }}>
                 {roleInfo?.label}

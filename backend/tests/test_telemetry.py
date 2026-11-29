@@ -30,7 +30,7 @@ def test_corrupted_crc_frame_rejected(client):
     frame = make_frame(seq=200)
     frame["moisture"] = 55.0  # payload altered after the checksum was computed
     response = client.post("/api/v1/telemetry/ingest", json=frame)
-    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     assert "CRC32" in response.json()["detail"]
 
 
@@ -38,7 +38,7 @@ def test_frame_without_sequence_number_rejected(client):
     frame = make_frame(seq=300)
     frame.pop("sequence_number")
     response = client.post("/api/v1/telemetry/ingest", json=frame)
-    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
 def test_replayed_frame_rejected(client):

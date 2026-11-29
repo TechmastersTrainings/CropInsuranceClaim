@@ -19,7 +19,7 @@ import {
   AlertTriangle,
   FileBadge,
 } from "lucide-react";
-import { useLocale } from "../locales";
+import { useLocale } from "../locales/useLocale";
 import {
   SPEECH_LANG_MAP,
   parseSpokenDigits,

@@ -2,39 +2,22 @@ import React, { useState } from "react";
 import { CloudRain, Sun, Thermometer, Sprout, Scale, Loader2, CheckCircle2, AlertTriangle } from "lucide-react";
 import { evaluateClaimCropLoss, evaluateCropLoss } from "../services/api";
 
-const DEFAULT_THRESHOLDS = {
-  Cotton: 850,
-  "Paddy (Rice)": 2200,
-  Maize: 1800,
-  Soybean: 900,
-  Wheat: 1600,
-  Pulses: 600,
-  Sugarcane: 32000,
-  Vegetables: 7000,
-  Fruits: 4500,
-};
-
-function resolveThreshold(cropName) {
-  if (!cropName) return 850;
-  for (const [k, v] of Object.entries(DEFAULT_THRESHOLDS)) {
-    if (cropName.toLowerCase().includes(k.toLowerCase()) || k.toLowerCase().includes(cropName.toLowerCase())) {
-      return v;
-    }
-  }
-  return 850;
-}
-
 export function CropLossAnalyzerCard({ claim, onApplyLoss, onEvaluated }) {
-  const cropName = claim?.crop || "Cotton";
+  const cropName = claim?.crop || "";
   const [sowingDate, setSowingDate] = useState("");
   const [actualYield, setActualYield] = useState("");
-  const [thresholdYield, setThresholdYield] = useState(String(resolveThreshold(cropName)));
+  const [thresholdYield, setThresholdYield] = useState("");
+  const [deductiblePct, setDeductiblePct] = useState("");
   const [fetchLiveWeather, setFetchLiveWeather] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
 
   const handleAnalyze = async () => {
+    if (!cropName) {
+      setError("No crop is recorded on this claim; analysis requires a crop name.");
+      return;
+    }
     setLoading(true);
     setError(null);
     const payload = {
@@ -43,8 +26,8 @@ export function CropLossAnalyzerCard({ claim, onApplyLoss, onEvaluated }) {
       event_date: claim?.eventDate || null,
       actual_yield_kg_per_acre: actualYield !== "" ? parseFloat(actualYield) : null,
       threshold_yield_kg_per_acre: thresholdYield !== "" ? parseFloat(thresholdYield) : null,
-      sum_insured: claim?.claimedAmount || 100000,
-      deductible_pct: 10,
+      sum_insured: claim?.claimedAmount ?? null,
+      deductible_pct: deductiblePct !== "" ? parseFloat(deductiblePct) : null,
       fetch_live_weather: fetchLiveWeather,
     };
 
@@ -81,13 +64,19 @@ export function CropLossAnalyzerCard({ claim, onApplyLoss, onEvaluated }) {
           type="button"
           className="btn btn-primary"
           onClick={handleAnalyze}
-          disabled={loading}
+          disabled={loading || !cropName}
           style={{ padding: "8px 14px", fontSize: "0.84rem" }}
         >
           {loading ? <Loader2 size={15} className="spin-animation" /> : <Sprout size={15} />}
           <span>{loading ? "Evaluating Weather & Yield..." : "Analyze Weather + Yield Loss"}</span>
         </button>
       </div>
+
+      {!cropName && (
+        <div className="alert-banner alert-info" style={{ marginBottom: 12, fontSize: "0.84rem" }}>
+          No crop is recorded on this claim — analysis is disabled until a crop is available.
+        </div>
+      )}
 
       {/* Parameter Inputs */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12, marginBottom: 14 }}>
@@ -119,8 +108,22 @@ export function CropLossAnalyzerCard({ claim, onApplyLoss, onEvaluated }) {
             min="1"
             step="50"
             className="form-control"
+            placeholder="Enter from crop policy"
             value={thresholdYield}
             onChange={(e) => setThresholdYield(e.target.value)}
+          />
+        </div>
+        <div className="form-group" style={{ marginBottom: 0 }}>
+          <label className="form-label" style={{ fontSize: "0.76rem" }}>Deductible % (optional)</label>
+          <input
+            type="number"
+            min="0"
+            max="100"
+            step="0.5"
+            className="form-control"
+            placeholder="Backend default"
+            value={deductiblePct}
+            onChange={(e) => setDeductiblePct(e.target.value)}
           />
         </div>
         <div style={{ display: "flex", alignItems: "flex-end", paddingBottom: 6 }}>
@@ -189,10 +192,10 @@ export function CropLossAnalyzerCard({ claim, onApplyLoss, onEvaluated }) {
                       <Icon size={14} color={bar.color} />
                       {bar.label}
                     </span>
-                    <strong>{bar.value}%</strong>
+                    <strong>{bar.value ?? "—"}%</strong>
                   </div>
                   <div style={{ height: 7, background: "var(--bg-surface)", borderRadius: "var(--radius-pill)", overflow: "hidden" }}>
-                    <div style={{ width: `${Math.min(100, bar.value)}%`, height: "100%", background: bar.color }} />
+                    <div style={{ width: `${Math.min(100, Number(bar.value || 0))}%`, height: "100%", background: bar.color }} />
                   </div>
                 </div>
               );

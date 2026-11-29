@@ -155,7 +155,7 @@ def submit_claim(
         )
     if claim_in.claimed_amount > enrollment.coverage_amount:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Claimed amount exceeds the enrolled coverage of {enrollment.coverage_amount:,.2f}",
         )
 
@@ -448,7 +448,7 @@ def transition_claim_status(
         if transition_in.approved_amount is not None:
             if transition_in.approved_amount > sum_insured:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail=f"Approved amount cannot exceed the sum insured ({sum_insured:,.2f})",
                 )
             claim.approved_amount = round(transition_in.approved_amount, 2)

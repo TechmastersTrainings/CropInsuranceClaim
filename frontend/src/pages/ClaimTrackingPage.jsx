@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
-import { CheckCircle2, Search, Filter, Layers, ArrowRight, ExternalLink } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { CheckCircle2, Search, Filter, Layers, ArrowRight } from "lucide-react";
+import { useApp } from "../context/useApp";
 import { StatusBadge } from "../components/StatusBadge";
 
 export function ClaimTrackingPage() {

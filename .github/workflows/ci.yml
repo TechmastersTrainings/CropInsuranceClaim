@@ -74,3 +74,32 @@ jobs:
       - name: Build Production Bundle
         working-directory: frontend
         run: npm run build
+
+  chaincode-and-compose-validation:
+    name: Go Chaincode Build & Docker Compose Validation
+    runs-on: ubuntu-latest
+    env:
+      # The checked-in go.mod only declares the direct dependency; let CI resolve
+      # and cache indirect requirements without committing generated changes.
+      GOFLAGS: "-mod=mod"
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Set up Go 1.21
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.21"
+          cache-dependency-path: blockchain/chaincode/go.sum
+
+      - name: Download Go chaincode dependencies
+        working-directory: blockchain/chaincode
+        run: go mod download
+
+      - name: Build Go chaincode
+        working-directory: blockchain/chaincode
+        run: go build ./...
+
+      - name: Validate Docker Compose configuration
+        run: docker compose -f docker-compose.yml config --quiet

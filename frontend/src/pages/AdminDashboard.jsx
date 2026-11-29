@@ -1,11 +1,11 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { Shield, Users, Sprout, Sliders, Cpu, Layers, Activity, ArrowRight } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { Shield, Users, Sprout, Sliders, Cpu, Layers, ArrowRight } from "lucide-react";
+import { useApp } from "../context/useApp";
 import { StatCard } from "../components/StatCard";
 
 export function AdminDashboard() {
-  const { crops, policies, devices, ledger, claims } = useApp();
+  const { crops, policies, devices, ledger } = useApp();
 
   return (
     <div className="page-container">

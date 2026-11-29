@@ -1,11 +1,10 @@
-import React, { createContext, useContext, useState } from "react";
+import React, { useState } from "react";
 import { en } from "./en";
 import { hi } from "./hi";
 import { kn } from "./kn";
+import { LocaleContext } from "./localeContext";
 
 const translations = { en, hi, kn };
-
-const LocaleContext = createContext();
 
 export function LocaleProvider({ children }) {
   const [lang, setLang] = useState("en");
@@ -19,8 +18,4 @@ export function LocaleProvider({ children }) {
       {children}
     </LocaleContext.Provider>
   );
-}
-
-export function useLocale() {
-  return useContext(LocaleContext);
 }

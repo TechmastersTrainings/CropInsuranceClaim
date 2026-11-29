@@ -87,7 +87,7 @@ export async function checkBackendHealth() {
     const res = await fetch(`${API_BASE_URL}/health`);
     if (!res.ok) return null;
     return await res.json();
-  } catch (err) {
+  } catch {
     return null;
   }
 }
@@ -177,3 +177,12 @@ export const fetchAuditLogs = () => request("/audit/logs", { fallback: "Failed t
 export const fetchNotifications = () => request("/notifications", { fallback: "Failed to fetch notifications" });
 export const markNotificationRead = (id) =>
   request(`/notifications/${id}/read`, { method: "PATCH", fallback: "Failed to update notification" });
+
+// ---------------------------------------------------------------- admin configuration
+export const fetchAdminUsers = () => request("/admin/users", { fallback: "Failed to fetch platform users" });
+export const createAdminCrop = (crop) =>
+  request("/admin/crops", { method: "POST", body: crop, fallback: "Failed to create crop configuration" });
+export const createAdminPolicy = (policy) =>
+  request("/admin/policies", { method: "POST", body: policy, fallback: "Failed to publish policy" });
+export const createAdminUser = (user) =>
+  request("/admin/users", { method: "POST", body: user, fallback: "Failed to provision user" });

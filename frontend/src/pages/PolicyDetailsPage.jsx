@@ -11,7 +11,7 @@ import {
   FileCheck,
   ShieldCheck,
 } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { useApp } from "../context/useApp";
 import { applyForPolicyWithDocs } from "../services/api";
 
 const ENROLLMENT_DOC_TYPES = [
@@ -26,8 +26,7 @@ export function PolicyDetailsPage() {
   const { policies, farms, user, enrollments, refreshEnrollments } = useApp();
 
   const policy =
-    policies.find((p) => String(p.id) === String(policyId) || p.policyCode === policyId) ||
-    policies[0];
+    policies.find((p) => String(p.id) === String(policyId) || p.policyCode === policyId) || null;
 
   const [selectedFarmId, setSelectedFarmId] = useState(farms[0]?.id ? String(farms[0].id) : "");
   const [docType, setDocType] = useState(ENROLLMENT_DOC_TYPES[0]);
@@ -36,11 +35,31 @@ export function PolicyDetailsPage() {
   const [enrolledResult, setEnrolledResult] = useState(null);
   const [enrollError, setEnrollError] = useState(null);
 
-  const selectedFarm = farms.find((f) => String(f.id) === String(selectedFarmId)) || farms[0] || null;
-  const effectiveAcres = selectedFarm ? Number(selectedFarm.area) || 1 : 3.5;
+  if (!policy) {
+    return (
+      <div className="page-container">
+        <div style={{ marginBottom: 16 }}>
+          <Link to="/policies" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.85rem", color: "var(--text-muted)" }}>
+            <ArrowLeft size={16} /> Back to Policy Catalog
+          </Link>
+        </div>
+        <div className="card" style={{ textAlign: "center", padding: "40px 20px" }}>
+          <AlertTriangle size={40} style={{ color: "var(--text-muted)", margin: "0 auto 12px" }} />
+          <h3 style={{ marginBottom: 8 }}>Policy not found</h3>
+          <p style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>
+            No policy matching "{policyId}" is available in the registry.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
-  const totalPremium = Math.round(effectiveAcres * policy.premiumPerAcre);
-  const maxPayout = Math.round(effectiveAcres * policy.coveragePerAcre);
+  const activeFarmId = selectedFarmId || farms[0]?.id;
+  const selectedFarm = farms.find((f) => String(f.id) === String(activeFarmId)) || null;
+  const effectiveAcres = selectedFarm ? Number(selectedFarm.area) || 0 : 0;
+
+  const totalPremium = Math.round(effectiveAcres * Number(policy.premiumPerAcre || 0));
+  const maxPayout = Math.round(effectiveAcres * Number(policy.coveragePerAcre || 0));
 
   const existingEnrollment = selectedFarm
     ? enrollments.find(
@@ -120,7 +139,8 @@ export function PolicyDetailsPage() {
           <span className="badge badge-approved" style={{ marginBottom: 8 }}>{policy.crop} Protection</span>
           <h1 className="page-title">{policy.title}</h1>
           <p className="page-subtitle">
-            Policy Code: {policy.policyCode || policy.id} | Underwritten by: {policy.provider} ({policy.licenseNo || "IRDAI Certified"})
+            Policy Code: {policy.policyCode || policy.id} | Underwriter: {policy.provider || "—"}
+            {policy.licenseNo ? ` | License: ${policy.licenseNo}` : ""}
           </p>
         </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
@@ -137,9 +157,11 @@ export function PolicyDetailsPage() {
         <div className="alert-banner alert-success" style={{ marginBottom: 20 }}>
           <CheckCircle2 size={18} />
           <div>
-            <strong>Insurance Application Approved & Anchored:</strong> Plot #{enrolledResult.farm_plot_id} enrolled with{" "}
-            {enrolledResult.documents?.length || 0} SHA-256 verified document(s). Tx:{" "}
-            <code>{enrolledResult.blockchain_tx_hash?.slice(0, 18)}...</code>
+            <strong>Application submitted:</strong> Plot #{enrolledResult.farm_plot_id} with{" "}
+            {enrolledResult.documents?.length || 0} document(s).
+            {enrolledResult.blockchain_tx_hash ? (
+              <> Tx: <code>{enrolledResult.blockchain_tx_hash.slice(0, 18)}...</code></>
+            ) : null}
           </div>
         </div>
       )}
@@ -156,7 +178,7 @@ export function PolicyDetailsPage() {
         <div className="card" style={{ gridColumn: "span 2" }}>
           <div className="card-header">
             <h3 className="card-title">Policy Terms & Required Application Documents</h3>
-            <span className="badge badge-approved">IRDAI Certified</span>
+            <span className="badge badge-evidence">Registry Policy</span>
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 14, fontSize: "0.9rem" }}>
@@ -169,14 +191,14 @@ export function PolicyDetailsPage() {
               <div style={{ fontWeight: 700, color: "var(--color-primary)", marginBottom: 4 }}>
                 Primary Parametric Index Trigger:
               </div>
-              <div>{policy.triggerParam || policy.triggerParameter}</div>
+              <div>{policy.triggerParameter || "Not specified"}</div>
             </div>
 
             <div className="grid-2">
               <div><strong>Season Validity:</strong> {policy.season}</div>
               <div><strong>Policy Expiry:</strong> {policy.validUntil}</div>
-              <div><strong>Deductible Rate:</strong> {policy.deductible || policy.deductiblePercent || 10}% of total damage assessment</div>
-              <div><strong>Oracle Feeds:</strong> Open-Meteo + Ground Probes</div>
+              <div><strong>Deductible Rate:</strong> {policy.deductible ?? "Not specified"}% of total damage assessment</div>
+              <div><strong>Weather Oracle:</strong> Backend configured</div>
             </div>
 
             <div style={{ padding: 12, background: "var(--color-primary-soft)", borderRadius: "var(--radius-sm)", fontSize: "0.84rem" }}>
@@ -226,7 +248,7 @@ export function PolicyDetailsPage() {
                 <label className="form-label" style={{ fontSize: "0.8rem" }}>Select Farm Plot to Insure</label>
                 <select
                   className="form-control"
-                  value={selectedFarm?.id || ""}
+                  value={activeFarmId || ""}
                   onChange={(e) => setSelectedFarmId(e.target.value)}
                 >
                   {farms.map((f) => (

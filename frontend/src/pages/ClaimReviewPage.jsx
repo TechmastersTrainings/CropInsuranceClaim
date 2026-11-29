@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef } from "react";
 import {
   CheckCircle2,
   XCircle,
@@ -14,10 +14,10 @@ import {
   Clock,
   Layers
 } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { useApp } from "../context/useApp";
 import { StatusBadge } from "../components/StatusBadge";
 import { CropLossAnalyzerCard } from "../components/CropLossAnalyzerCard";
-import { fetchAllowedTransitions, evaluateParametricPayout } from "../services/api";
+import { fetchAllowedTransitions } from "../services/api";
 
 // 10-State claim lifecycle state machine (compliant with PMFBY & backend ClaimStateMachine)
 // Offline fallback only: the live list comes from GET /claims/{id}/allowed-transitions, which
@@ -151,13 +151,14 @@ export function ClaimReviewPage() {
   const [calcLossPct, setCalcLossPct] = useState(claim?.aiAssessment?.estimatedDamagePct || 65);
   const [calcDeductible, setCalcDeductible] = useState(10);
 
-  // Sync calculator when selected claim changes
-  React.useEffect(() => {
-    if (claim) {
-      setCalcSumInsured(claim.claimedAmount || 100000);
-      setCalcLossPct(claim.aiAssessment?.estimatedDamagePct || 65);
-    }
-  }, [claim?.id]);
+  // Reset the editable calculator when a different claim is selected. React's documented
+  // render-phase adjustment pattern avoids an extra setState-in-effect render.
+  const calcClaimIdRef = useRef(claim?.id);
+  if (calcClaimIdRef.current !== claim?.id) {
+    calcClaimIdRef.current = claim?.id;
+    setCalcSumInsured(claim?.claimedAmount || 100000);
+    setCalcLossPct(claim?.aiAssessment?.estimatedDamagePct || 65);
+  }
 
   // Real-time PMFBY parametric payout formula calculation
   const payoutCalculation = useMemo(() => {
@@ -186,17 +187,22 @@ export function ClaimReviewPage() {
 
   // Allowed transitions: ask the backend (graph + role), fall back to the local graph offline
   const currentStatus = claim?.status || "Under Review";
-  const [serverAllowed, setServerAllowed] = useState(null);
+  // Results are keyed by backend id so a late response for a previous claim cannot leak in.
+  const [allowedResult, setAllowedResult] = useState({ backendId: null, states: null });
   React.useEffect(() => {
     let cancelled = false;
-    setServerAllowed(null);
     if (backendConnected && claim?.backendId) {
       fetchAllowedTransitions(claim.backendId)
-        .then((res) => { if (!cancelled) setServerAllowed(res.allowed_next_states || []); })
-        .catch(() => { if (!cancelled) setServerAllowed(null); });
+        .then((res) => {
+          if (!cancelled) setAllowedResult({ backendId: claim.backendId, states: res.allowed_next_states || [] });
+        })
+        .catch(() => {
+          if (!cancelled) setAllowedResult({ backendId: claim.backendId, states: null });
+        });
     }
     return () => { cancelled = true; };
   }, [claim?.backendId, currentStatus, backendConnected]);
+  const serverAllowed = allowedResult.backendId === claim?.backendId ? allowedResult.states : null;
   const nextAllowedStates = serverAllowed ?? (ALLOWED_TRANSITIONS[currentStatus] || []);
 
   // Match crop profile
@@ -334,7 +340,6 @@ export function ClaimReviewPage() {
           {LIFECYCLE_STAGES.map((stage, idx) => {
             const isCurrent = currentStatus === stage;
             const isReachable = nextAllowedStates.includes(stage);
-            const isTerminalClosed = stage === "Closed" && currentStatus === "Closed";
 
             let bg = "var(--bg-subtle)";
             let color = "var(--text-muted)";
@@ -395,22 +400,22 @@ export function ClaimReviewPage() {
 
             <div className="grid-2" style={{ marginBottom: 16, fontSize: "0.88rem" }}>
               <div>
-                <span style={{ color: "var(--text-muted)" }}>Farmer:</span> <strong>{claim.farmerName}</strong>
+                <span style={{ color: "var(--text-muted)" }}>Farmer:</span> <strong>{claim.farmerName || "—"}</strong>
               </div>
               <div>
                 <span style={{ color: "var(--text-muted)" }}>Farm Plot:</span> <strong>{claim.farmName}</strong>
               </div>
               <div>
-                <span style={{ color: "var(--text-muted)" }}>Cultivated Crop:</span> <strong>{claim.crop}</strong>
+                <span style={{ color: "var(--text-muted)" }}>Cultivated Crop:</span> <strong>{claim.crop || "—"}</strong>
               </div>
               <div>
-                <span style={{ color: "var(--text-muted)" }}>Claimed Amount:</span> <strong style={{ color: "var(--color-primary)" }}>₹{claim.claimedAmount?.toLocaleString("en-IN")}</strong>
+                <span style={{ color: "var(--text-muted)" }}>Claimed Amount:</span> <strong style={{ color: "var(--color-primary)" }}>₹{Number(claim.claimedAmount || 0).toLocaleString("en-IN")}</strong>
               </div>
               <div>
-                <span style={{ color: "var(--text-muted)" }}>Damage Event Date:</span> <span>{claim.eventDate || "2026-09-18"}</span>
+                <span style={{ color: "var(--text-muted)" }}>Damage Event Date:</span> <span>{claim.eventDate || "Not recorded"}</span>
               </div>
               <div>
-                <span style={{ color: "var(--text-muted)" }}>Submission Date:</span> <span>{claim.submissionDate || "2026-09-20"}</span>
+                <span style={{ color: "var(--text-muted)" }}>Submission Date:</span> <span>{claim.submissionDate || "Not recorded"}</span>
               </div>
             </div>
 

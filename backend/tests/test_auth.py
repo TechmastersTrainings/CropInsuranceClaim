@@ -112,4 +112,4 @@ def test_registration_requires_email_or_valid_phone(client):
         "phone": "12345"
     }
     response = client.post("/api/v1/auth/register", json=bad_payload)
-    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT

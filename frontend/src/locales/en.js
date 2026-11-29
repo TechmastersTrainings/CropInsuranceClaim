@@ -56,7 +56,6 @@ export const en = {
   
   // Disclaimer
   ai_disclaimer: "Assessment results represent algorithmic crop condition indicators subject to authorized review. Confidential model artifacts and internal parameters are strictly managed server-side.",
-  demo_disclaimer: "Demonstration Mode: Payout disbursements and blockchain test transactions are simulated for verification.",
 
   // Voice Registration Wizard
   voice_tab_label: "Voice Register",

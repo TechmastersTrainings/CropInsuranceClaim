@@ -27,7 +27,13 @@ def _battery_percent(millivolts: int) -> str:
 
 def _verify_device_key(x_device_key: Optional[str]) -> None:
     expected = settings.IOT_INGEST_API_KEY
-    if expected and not hmac.compare_digest(expected, x_device_key or ""):
+    if not expected:
+        # Fail closed: an unconfigured ingestion key must never mean "open ingestion".
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Telemetry ingestion is disabled: IOT_INGEST_API_KEY is not configured.",
+        )
+    if not hmac.compare_digest(expected, x_device_key or ""):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing or invalid X-Device-Key header")
 
 
@@ -52,7 +58,7 @@ def ingest_telemetry_frame(
     )
     if not crc_matches(compute_frame_crc(token), frame.crc_checksum):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="CRC32 checksum mismatch: frame corrupted in transit or tampered. Frame rejected.",
         )
 

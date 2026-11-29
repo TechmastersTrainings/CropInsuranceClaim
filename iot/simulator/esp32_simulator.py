@@ -32,10 +32,14 @@ def build_ingest_payload(frame: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def ingest_headers() -> Dict[str, str]:
-    headers = {"Content-Type": "application/json"}
-    if DEVICE_KEY:
-        headers["X-Device-Key"] = DEVICE_KEY
-    return headers
+    """Every frame must carry the shared device key; ingestion fails closed without it."""
+    key = DEVICE_KEY or os.environ.get("IOT_INGEST_API_KEY", "")
+    if not key:
+        raise RuntimeError(
+            "IOT_INGEST_API_KEY is not set. Export the key configured on the backend "
+            "before running the simulator."
+        )
+    return {"Content-Type": "application/json", "X-Device-Key": key}
 
 
 class AgronomicScenario:

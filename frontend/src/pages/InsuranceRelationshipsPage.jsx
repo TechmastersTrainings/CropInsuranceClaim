@@ -12,7 +12,7 @@ import {
   Building2,
   Hash,
 } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { useApp } from "../context/useApp";
 import { fetchFarmerInsuranceRelationships, verifyEnrollmentDocs } from "../services/api";
 
 export function InsuranceRelationshipsPage() {

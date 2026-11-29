@@ -1,98 +1,62 @@
-import React, { useEffect, useState } from "react";
-import { Cpu, Plus, Wifi, Battery, RefreshCw, Key, ShieldCheck, CheckCircle2, Send, Radio } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import React, { useState } from "react";
+import { Cpu, Plus, Wifi, Battery, Key, Send, Radio } from "lucide-react";
+import { useApp } from "../context/useApp";
 import { Modal } from "../components/Modal";
-import { ingestTelemetry, createDevice, buildTelemetryFrame } from "../services/api";
+import { createDevice, fetchTelemetry } from "../services/api";
 
 export function DeviceManagementPage() {
   const { devices, farms, refreshAll } = useApp();
-  const [deviceList, setDeviceList] = useState(devices);
-  useEffect(() => setDeviceList(devices), [devices]);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [rotateSuccess, setRotateSuccess] = useState(false);
   const [pingStatus, setPingStatus] = useState(null);
   const [pingingId, setPingingId] = useState(null);
-
+  const [createError, setCreateError] = useState(null);
   const [newDevice, setNewDevice] = useState({
     id: "",
-    farm: farms[0]?.name || "",
-    type: "ESP32 Solar Probe",
-    battery: "100%",
-    signal: "Strong (WiFi)",
-    status: "Online",
-    lastSync: "Just now"
+    farmId: "",
+    type: "ESP32 Multi-Probe"
   });
 
   const handleCreate = async (e) => {
     e.preventDefault();
-    const plot = farms.find(f => f.name === newDevice.farm) || farms[0];
+    setCreateError(null);
+    const farmId = Number(newDevice.farmId || farms[0]?.id);
+    if (!farmId) {
+      setCreateError("No farm plot exists yet — register a plot before provisioning a device.");
+      return;
+    }
     try {
       await createDevice({
         device_identifier: newDevice.id,
-        farm_plot_id: Number(plot?.id),
+        farm_plot_id: farmId,
         device_type: newDevice.type
       });
       await refreshAll();
+      setNewDevice({ id: "", farmId: "", type: "ESP32 Multi-Probe" });
+      setIsModalOpen(false);
     } catch (err) {
-      setPingStatus({ type: "warning", message: `Provisioning failed: ${err.message}` });
-      return;
+      setCreateError(err?.message || "Failed to provision device.");
     }
-    setNewDevice({
-      id: "",
-      farm: farms[0]?.name || "",
-      type: "ESP32 Solar Probe",
-      battery: "100%",
-      signal: "Strong (WiFi)",
-      status: "Online",
-      lastSync: "Just now"
-    });
-    setIsModalOpen(false);
   };
 
-  // NOTE: per-device key rotation is not implemented server-side yet (a single shared
-  // IOT_INGEST_API_KEY is used); this button only acknowledges the request in the UI.
-  const handleRotateKey = (devId) => {
-    setRotateSuccess(true);
-    setTimeout(() => setRotateSuccess(false), 3000);
-  };
-
-  const handleSimulatePing = async (dev) => {
+  const handleCheckTelemetry = async (dev) => {
     setPingingId(dev.id);
     setPingStatus(null);
     try {
-      const plotId = Number(dev.farmId);
-      const temp = Number((26.5 + Math.random() * 6).toFixed(2));
-      const moist = Number((18.0 + Math.random() * 12).toFixed(2));
-      const humid = Number((55.0 + Math.random() * 20).toFixed(2));
-      const rain = Number((Math.random() < 0.2 ? Math.random() * 15 : 0.0).toFixed(2));
-      
-      // Real IEEE CRC32 over the canonical token; sequence from the clock so it always increases
-      const frame = buildTelemetryFrame({
-        deviceId: dev.id,
-        farmPlotId: plotId,
-        temperature: temp,
-        moisture: moist,
-        humidity: humid,
-        rainfall: rain,
-        sequenceNumber: Math.floor(Date.now() / 1000)
-      });
-
-      await ingestTelemetry(frame);
-      setPingStatus({
-        type: "success",
-        message: `Device ${dev.id} emitted telemetry frame (${temp}°C, ${moist}% moist, ${rain}mm rain). CRC32 verified and ingested.`
-      });
-      
-      // Update device timestamp
-      setDeviceList(prev => prev.map(d => d.id === dev.id ? { ...d, lastSync: "Just now", status: "Online" } : d));
+      const readings = await fetchTelemetry(Number(dev.farmId), 5);
+      const list = Array.isArray(readings) ? readings : [];
+      if (list.length === 0) {
+        setPingStatus({ type: "warning", message: `No telemetry readings yet for ${dev.id}.` });
+      } else {
+        const latest = list[list.length - 1];
+        setPingStatus({
+          type: "success",
+          message: `${list.length} reading(s) for ${dev.id}; latest: ${latest.temperature ?? "—"}°C, ${latest.moisture ?? "—"}% moisture, ${latest.rainfall ?? "—"} mm rain.`
+        });
+      }
     } catch (err) {
-      setPingStatus({
-        type: "warning",
-        message: `Frame from ${dev.id} was rejected by the backend: ${err.message}`
-      });
+      setPingStatus({ type: "warning", message: `Telemetry check failed for ${dev.id}: ${err?.message || "unknown error"}` });
     } finally {
       setPingingId(null);
-      setTimeout(() => setPingStatus(null), 5000);
     }
   };
 
@@ -105,19 +69,18 @@ export function DeviceManagementPage() {
             <span>IoT Sensor & Gateway Device Management</span>
           </h1>
           <p className="page-subtitle">
-            Authenticated hardware identities, cryptographic telemetry keys and connectivity diagnostics.
+            Provision devices and inspect the telemetry recorded by the backend.
           </p>
         </div>
-        <button className="btn btn-primary" onClick={() => setIsModalOpen(true)}>
+        <button className="btn btn-primary" onClick={() => setIsModalOpen(true)} disabled={farms.length === 0}>
           <Plus size={18} />
           <span>Provision New Sensor Node</span>
         </button>
       </div>
 
-      {rotateSuccess && (
-        <div className="alert-banner alert-success">
-          <CheckCircle2 size={18} />
-          <span>Device ingestion token rotated successfully. Firmware OTA signature re-generated.</span>
+      {createError && (
+        <div className="alert-banner alert-danger" style={{ marginBottom: 16 }}>
+          <span>{createError}</span>
         </div>
       )}
 
@@ -128,15 +91,23 @@ export function DeviceManagementPage() {
         </div>
       )}
 
-      {/* Devices Table */}
-      {deviceList.length === 0 ? (
+      <div className="alert-banner alert-info" style={{ marginBottom: 16 }}>
+        <Key size={18} />
+        <span>
+          Per-device key rotation is unavailable: the backend uses a single shared ingestion key and exposes no rotation endpoint.
+        </span>
+      </div>
+
+      {devices.length === 0 ? (
         <div className="card" style={{ textAlign: "center", padding: "40px 20px" }}>
           <Cpu size={40} style={{ color: "var(--text-muted)", margin: "0 auto 12px" }} />
-          <h3 style={{ fontSize: "1.1rem", fontWeight: 700, marginBottom: 6 }}>No Sensor Devices Provisioned</h3>
+          <h3 style={{ fontSize: "1.1rem", fontWeight: 700, marginBottom: 6 }}>No devices yet — provision a sensor node</h3>
           <p style={{ color: "var(--text-muted)", fontSize: "0.88rem", maxWidth: 420, margin: "0 auto 16px" }}>
-            Provision on-farm IoT microclimate sensor probes to bind hardware keys and stream telemetry.
+            {farms.length === 0
+              ? "Register a farm plot first; devices must be bound to a plot."
+              : "Devices registered in the backend will appear here."}
           </p>
-          <button className="btn btn-primary" onClick={() => setIsModalOpen(true)}>
+          <button className="btn btn-primary" onClick={() => setIsModalOpen(true)} disabled={farms.length === 0}>
             <Plus size={16} /> Provision New Sensor Node
           </button>
         </div>
@@ -147,74 +118,58 @@ export function DeviceManagementPage() {
               <thead>
                 <tr>
                   <th>Hardware ID</th>
-                  <th>Device Architecture</th>
-                  <th>Assigned Farm Plot</th>
-                  <th>Battery Level</th>
-                  <th>Telemetry Signal</th>
+                  <th>Device Type</th>
+                  <th>Farm Plot</th>
+                  <th>Battery</th>
+                  <th>Signal</th>
                   <th>Status</th>
-                  <th>Last Ping</th>
+                  <th>Last Seen</th>
                   <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {deviceList.map((dev) => (
-                <tr key={dev.id}>
-                  <td>
-                    <strong>{dev.id}</strong>
-                  </td>
-                  <td>{dev.type}</td>
-                  <td>{dev.farm}</td>
-                  <td>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <Battery size={16} color={parseInt(dev.battery) < 30 ? "var(--color-danger)" : "var(--color-primary)"} />
-                      <span>{dev.battery}</span>
-                    </div>
-                  </td>
-                  <td>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.8rem" }}>
-                      <Wifi size={14} color="var(--color-primary-light)" />
-                      <span>{dev.signal}</span>
-                    </div>
-                  </td>
-                  <td>
-                    <span className={`badge ${dev.status === "Online" ? "badge-approved" : dev.status === "Warning" ? "badge-review" : "badge-rejected"}`}>
-                      {dev.status}
-                    </span>
-                  </td>
-                  <td>{dev.lastSync}</td>
-                  <td>
-                    <div style={{ display: "flex", gap: 6 }}>
+                {devices.map((dev) => (
+                  <tr key={dev.id}>
+                    <td><strong>{dev.id}</strong></td>
+                    <td>{dev.type}</td>
+                    <td>{dev.farm}</td>
+                    <td>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <Battery size={16} />
+                        <span>{dev.battery || "Not reported"}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.8rem" }}>
+                        <Wifi size={14} />
+                        <span>{dev.signal || "Not reported"}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <span className={`badge ${dev.status === "Online" ? "badge-approved" : dev.status === "Warning" ? "badge-review" : "badge-rejected"}`}>
+                        {dev.status || "Unknown"}
+                      </span>
+                    </td>
+                    <td>{dev.lastSync || "Never"}</td>
+                    <td>
                       <button
                         className="btn btn-sm btn-secondary"
-                        onClick={() => handleSimulatePing(dev)}
+                        onClick={() => handleCheckTelemetry(dev)}
                         disabled={pingingId === dev.id}
-                        title="Simulate Telemetry Frame"
+                        title="Read recorded telemetry"
                       >
-                        <Send size={14} /> Ping
+                        <Send size={14} /> Check Telemetry
                       </button>
-                      <button
-                        className="btn btn-sm btn-secondary"
-                        onClick={() => handleRotateKey(dev.id)}
-                        title="Rotate Telemetry Key"
-                      >
-                        <Key size={14} /> Rotate
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
       )}
 
-      {/* Provision Modal */}
-      <Modal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        title="Provision In-Situ Sensor Probe"
-      >
+      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Provision Sensor Probe">
         <form onSubmit={handleCreate}>
           <div className="form-group">
             <label className="form-label">Hardware Device ID</label>
@@ -232,19 +187,21 @@ export function DeviceManagementPage() {
             <label className="form-label">Assigned Farm Plot</label>
             <select
               className="form-control"
-              value={newDevice.farm}
-              onChange={(e) => setNewDevice({ ...newDevice, farm: e.target.value })}
+              value={newDevice.farmId}
+              onChange={(e) => setNewDevice({ ...newDevice, farmId: e.target.value })}
+              required
             >
+              <option value="">Select a plot</option>
               {farms.map((f) => (
-                <option key={f.id} value={f.name}>
-                  {f.name} ({f.surveyNo})
+                <option key={f.id} value={f.id}>
+                  {f.name} {f.surveyNo ? `(${f.surveyNo})` : ""}
                 </option>
               ))}
             </select>
           </div>
 
           <div className="form-group">
-            <label className="form-label">Sensor Probe Architecture</label>
+            <label className="form-label">Sensor Device Type</label>
             <select
               className="form-control"
               value={newDevice.type}
@@ -260,8 +217,8 @@ export function DeviceManagementPage() {
             <button type="button" className="btn btn-secondary" onClick={() => setIsModalOpen(false)}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary">
-              Authorize & Provision
+            <button type="submit" className="btn btn-primary" disabled={farms.length === 0}>
+              Provision Device
             </button>
           </div>
         </form>

@@ -4,7 +4,7 @@ import { Header } from "./components/Header";
 import { Sidebar } from "./components/Sidebar";
 import { Footer } from "./components/Footer";
 import { ProtectedRoute } from "./components/ProtectedRoute";
-import { useApp } from "./context/AppContext";
+import { useApp } from "./context/useApp";
 
 // Pages
 import { LandingPage } from "./pages/LandingPage";

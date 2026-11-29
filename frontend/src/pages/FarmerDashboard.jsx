@@ -3,9 +3,7 @@ import { Link } from "react-router-dom";
 import {
   Compass,
   Sprout,
-  FileText,
   CheckCircle2,
-  AlertTriangle,
   ArrowRight,
   PlusCircle,
   TrendingUp,
@@ -13,22 +11,22 @@ import {
   Thermometer,
   CloudRain
 } from "lucide-react";
-import { useApp } from "../context/AppContext";
-import { useLocale } from "../locales";
+import { useApp } from "../context/useApp";
+import { useLocale } from "../locales/useLocale";
 import { StatCard } from "../components/StatCard";
 import { StatusBadge } from "../components/StatusBadge";
 
 export function FarmerDashboard() {
-  const { user, farms, claims, policies, telemetrySeries } = useApp();
+  const { user, farms, claims, telemetrySeries } = useApp();
   const { t } = useLocale();
 
   const totalArea = farms.reduce((sum, f) => sum + f.area, 0).toFixed(1);
   const myClaims = claims;
   const approvedTotal = myClaims
     .filter(c => c.status === "Approved" || c.status === "Settled")
-    .reduce((sum, c) => sum + c.claimedAmount, 0);
+    .reduce((sum, c) => sum + Number(c.approvedAmount ?? c.claimedAmount ?? 0), 0);
 
-  const latestTelemetry = telemetrySeries[telemetrySeries.length - 1] || { temp: 28, moisture: 16, rainfall: 0 };
+  const latestTelemetry = telemetrySeries.length ? telemetrySeries[telemetrySeries.length - 1] : null;
 
   return (
     <div className="page-container">
@@ -69,7 +67,7 @@ export function FarmerDashboard() {
           icon={Sprout}
           label="Active Crop Cycles"
           value={farms.length}
-          trend="Kharif 2026 Season"
+          trend={farms.length ? "Plots with crop records" : "No crops assigned yet"}
           trendType="neutral"
         />
         <StatCard
@@ -83,7 +81,7 @@ export function FarmerDashboard() {
           icon={TrendingUp}
           label="Disbursed / Approved"
           value={`₹${approvedTotal.toLocaleString("en-IN")}`}
-          trend="Direct Bank Transfer"
+          trend="From approved claims"
           trendType="positive"
         />
       </div>
@@ -93,52 +91,54 @@ export function FarmerDashboard() {
         <div className="card-header">
           <div className="card-title">
             <Thermometer size={20} color="var(--color-primary)" />
-            <span>Live Farm Microclimate & Sensor Reading</span>
+            <span>Latest Sensor Reading</span>
           </div>
           <Link to="/iot" className="btn btn-sm btn-secondary">
             View Sensor Graphs <ArrowRight size={14} />
           </Link>
         </div>
-        <div className="grid-3">
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <div style={{ padding: 10, borderRadius: "50%", background: "var(--color-amber-soft)", color: "var(--color-accent-amber)" }}>
-              <Thermometer size={24} />
-            </div>
-            <div>
-              <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>Ambient Temperature</div>
-              <div style={{ fontSize: "1.3rem", fontWeight: 700 }}>{latestTelemetry.temp}°C</div>
-              <div style={{ fontSize: "0.75rem", color: latestTelemetry.temp > 38 ? "var(--color-danger)" : "var(--color-primary)" }}>
-                {latestTelemetry.temp > 38 ? "Heat stress threshold approaching" : "Within normal vegetative range"}
+        {latestTelemetry ? (
+          <div className="grid-3">
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <div style={{ padding: 10, borderRadius: "50%", background: "var(--color-amber-soft)", color: "var(--color-accent-amber)" }}>
+                <Thermometer size={24} />
+              </div>
+              <div>
+                <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>Ambient Temperature</div>
+                <div style={{ fontSize: "1.3rem", fontWeight: 700 }}>{latestTelemetry.temp ?? "—"}°C</div>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Recorded reading</div>
               </div>
             </div>
-          </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <div style={{ padding: 10, borderRadius: "50%", background: "var(--color-info-soft)", color: "var(--color-info)" }}>
-              <Droplet size={24} />
-            </div>
-            <div>
-              <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>Volumetric Soil Moisture</div>
-              <div style={{ fontSize: "1.3rem", fontWeight: 700 }}>{latestTelemetry.moisture}%</div>
-              <div style={{ fontSize: "0.75rem", color: latestTelemetry.moisture < 15 ? "var(--color-accent-amber)" : "var(--color-primary)" }}>
-                {latestTelemetry.moisture < 15 ? "Low soil moisture: Parametric trigger risk" : "Adequate root moisture"}
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <div style={{ padding: 10, borderRadius: "50%", background: "var(--color-info-soft)", color: "var(--color-info)" }}>
+                <Droplet size={24} />
+              </div>
+              <div>
+                <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>Volumetric Soil Moisture</div>
+                <div style={{ fontSize: "1.3rem", fontWeight: 700 }}>{latestTelemetry.moisture ?? "—"}%</div>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Recorded reading</div>
               </div>
             </div>
-          </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <div style={{ padding: 10, borderRadius: "50%", background: "var(--color-primary-soft)", color: "var(--color-primary)" }}>
-              <CloudRain size={24} />
-            </div>
-            <div>
-              <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>Rainfall (24h Accumulated)</div>
-              <div style={{ fontSize: "1.3rem", fontWeight: 700 }}>{latestTelemetry.rainfall} mm</div>
-              <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                Station: Navalgund Automatic Gauge
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <div style={{ padding: 10, borderRadius: "50%", background: "var(--color-primary-soft)", color: "var(--color-primary)" }}>
+                <CloudRain size={24} />
+              </div>
+              <div>
+                <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>Rainfall</div>
+                <div style={{ fontSize: "1.3rem", fontWeight: 700 }}>{latestTelemetry.rainfall ?? "—"} mm</div>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                  Device: {latestTelemetry.deviceId || "Not recorded"}
+                </div>
               </div>
             </div>
           </div>
-        </div>
+        ) : (
+          <div style={{ textAlign: "center", padding: "24px 12px", color: "var(--text-muted)" }}>
+            No telemetry yet — readings appear once a device reports data.
+          </div>
+        )}
       </div>
 
       {/* Main Content Grid: Claims & Plots */}
@@ -169,7 +169,7 @@ export function FarmerDashboard() {
                 {myClaims.length === 0 ? (
                   <tr>
                     <td colSpan={5} style={{ textAlign: "center", padding: "28px 12px", color: "var(--text-muted)" }}>
-                      <div>No claims filed yet.</div>
+                      <div>No claims yet — file a claim to see it here.</div>
                       <Link to="/claim-wizard" style={{ fontSize: "0.85rem", color: "var(--color-primary)", marginTop: 4, display: "inline-block" }}>
                         Submit your first claim &rarr;
                       </Link>
@@ -212,7 +212,7 @@ export function FarmerDashboard() {
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {farms.length === 0 ? (
               <div style={{ textAlign: "center", padding: "28px 12px", color: "var(--text-muted)" }}>
-                <div>No farm plots registered in database yet.</div>
+                <div>No farm plots yet — register a plot to get started.</div>
                 <Link to="/farms" className="btn btn-sm btn-primary" style={{ marginTop: 10 }}>
                   + Register Your First Land Plot
                 </Link>

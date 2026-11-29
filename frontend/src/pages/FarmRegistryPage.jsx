@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { Compass, Plus, MapPin, FileCheck, Search, Filter } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { useApp } from "../context/useApp";
 import { Modal } from "../components/Modal";
 
 export function FarmRegistryPage() {

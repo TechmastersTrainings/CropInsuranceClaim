@@ -208,7 +208,7 @@ The blockchain layer acts as the immutable single source of truth:
 The complete working procedure for every persona is accessible via the platform's **Operating Guide** (`/working-procedure`):
 
 ### A. Farmer Operational Procedure
-1. **Access & Authenticate**: Open `/auth`, select the Farmer demo preset or register with name, phone, state, district, crop, acreage, and masked Aadhaar.
+1. **Access & Authenticate**: Open `/auth` and register with name, phone, state, district, crop, acreage, and masked Aadhaar (or use an account an administrator created).
 2. **Register Farm Plot**: Open `/farms`, enter the land survey number, GPS boundary, soil type, and crop season.
 3. **Bind In-Situ Sensor**: Confirm the active ESP32 node identifier in `/devices` to start live telemetry streaming.
 4. **Submit Claim**: When weather or disease damages crops, open `/claim-wizard`, select the plot, damage date, cause, and upload a geotagged photo.

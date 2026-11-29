@@ -58,7 +58,7 @@ def test_claim_cannot_exceed_coverage(client, farmer_token):
     payload = {"farm_plot_id": 1, "policy_id": 1, "claimed_amount": 999999.0,
                "damage_reason": "Drought", "damage_event_date": "2026-09-20"}
     response = client.post("/api/v1/claims", json=payload, headers=auth(farmer_token))
-    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
 def test_claim_rejects_invalid_amount(client, farmer_token):

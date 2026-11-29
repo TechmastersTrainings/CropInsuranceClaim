@@ -45,7 +45,7 @@ def test_api_enforces_state_machine_rejection(client, insurer_token):
         "remarks": "Attempting illegal backward jump to Draft"
     }
     response = client.post("/api/v1/claims/1/transition", json=payload, headers=headers)
-    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     data = response.json()
     assert "Illegal state transition" in data["detail"]
 

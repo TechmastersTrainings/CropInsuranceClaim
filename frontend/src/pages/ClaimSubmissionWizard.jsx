@@ -11,7 +11,7 @@ import {
   Lock,
   UserCheck
 } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { useApp } from "../context/useApp";
 
 export function ClaimSubmissionWizard() {
   const { farms, policies, enrollments, addClaim, user } = useApp();

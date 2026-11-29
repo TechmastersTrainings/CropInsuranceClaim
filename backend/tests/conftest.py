@@ -12,9 +12,14 @@ if os.path.exists(TEST_DB_PATH):
         pass
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_PATH}"
 os.environ["SQLITE_FALLBACK_URL"] = f"sqlite:///{TEST_DB_PATH}"
-os.environ["SEED_DEMO_USERS"] = "false"
 os.environ["ENVIRONMENT"] = "test"
 os.environ.setdefault("UPLOAD_DIR", os.path.abspath("./backend/test_uploads"))
+
+# Ingestion is fail-closed in application code; tests authenticate their frames with a
+# dedicated key (see DeviceKeyTestClient below).
+TEST_DEVICE_KEY = "test_device_key_0123456789"
+os.environ["IOT_INGEST_API_KEY"] = TEST_DEVICE_KEY
+os.environ.setdefault("IOT_AUTO_PROVISION_DEVICES", "true")
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
@@ -23,7 +28,6 @@ from backend.app.db.session import get_db, engine as engine_test
 from backend.app.main import app
 from backend.app.core.security import get_password_hash, create_access_token
 from backend.app.models.user import User, UserRole
-from backend.app.db.seed_data import seed_database
 
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine_test)
 
@@ -36,12 +40,82 @@ from backend.app.models.telemetry import SensorDevice, SensorReading
 from backend.app.models.audit import AuditLog, BlockchainBlockRecord
 
 
+def seed_test_catalog(db):
+    """Reference catalog used only by the test suite (production starts empty)."""
+    if not db.query(CropRegistry).first():
+        crops = [
+            ("C01", "Cotton", "Kharif", 160, 21, 38, 500, "Black Soil", 22),
+            ("C02", "Paddy (Rice)", "Kharif", 125, 20, 35, 1000, "Clay Loam", 35),
+            ("C03", "Maize", "Kharif / Rabi", 105, 18, 32, 600, "Sandy Loam", 20),
+            ("C04", "Soybean", "Kharif", 95, 20, 32, 650, "Well-drained Loam", 24),
+            ("C05", "Wheat", "Rabi", 130, 10, 26, 350, "Alluvial / Loam", 18),
+            ("C06", "Pulses (Chickpea/Tur)", "Rabi", 110, 15, 30, 400, "Black Loam", 16),
+            ("C07", "Sugarcane", "Perennial", 360, 20, 38, 1500, "Deep Rich Loam", 28),
+            ("C08", "Vegetables (Tomato/Onion)", "Zaid / Round-year", 80, 18, 30, 500, "Loamy Sand", 25),
+            ("C09", "Fruits (Pomegranate/Banana)", "Perennial", 300, 22, 36, 800, "Deep Alluvial", 26),
+        ]
+        for code, name, season, cycle, tmin, tmax, rain, soil, moisture in crops:
+            db.add(CropRegistry(
+                crop_code=code, name=name, season=season, cycle_days=cycle,
+                min_temp=tmin, max_temp=tmax, min_rain=rain, soil_type=soil,
+                moisture_threshold=moisture, is_active=True,
+            ))
+        db.flush()
+
+    if not db.query(InsurancePolicy).first():
+        db.add_all([
+            InsurancePolicy(
+                policy_code="POL-COTTON-2026",
+                title="Kharif Cotton Parametric Drought & Heat Shield",
+                underwriter_name="National Agri-Insurance Corp (NAIC)",
+                license_number="IRDAI/NL-104/AGRI",
+                crop_name="Cotton",
+                season="Kharif 2026",
+                premium_per_acre=1450.0,
+                coverage_per_acre=35000.0,
+                trigger_parameter="Rainfall deficit or temperature extreme",
+                deductible_percent=10.0,
+                valid_until="2026-12-31",
+                is_active=True,
+            ),
+            InsurancePolicy(
+                policy_code="POL-PADDY-2026",
+                title="Kharif Paddy Flood & Dry Spell Shield",
+                underwriter_name="National Agri-Insurance Corp (NAIC)",
+                license_number="IRDAI/NL-105/AGRI",
+                crop_name="Paddy (Rice)",
+                season="Kharif 2026",
+                premium_per_acre=1200.0,
+                coverage_per_acre=30000.0,
+                trigger_parameter="Excess rainfall or moisture deficit",
+                deductible_percent=10.0,
+                valid_until="2026-12-31",
+                is_active=True,
+            ),
+            InsurancePolicy(
+                policy_code="POL-SOYBEAN-2026",
+                title="Kharif Soybean Weather Index Shield",
+                underwriter_name="State Agri Insurance Co.",
+                license_number="IRDAI/NL-106/AGRI",
+                crop_name="Soybean",
+                season="Kharif 2026",
+                premium_per_acre=1100.0,
+                coverage_per_acre=28000.0,
+                trigger_parameter="Rainfall deficit",
+                deductible_percent=10.0,
+                valid_until="2026-12-31",
+                is_active=True,
+            ),
+        ])
+        db.flush()
+
+
 def seed_test_fixtures(db):
     """Seeds test fixtures specifically into the isolated test database."""
     if db.query(User).filter(User.email == "patil.farmer@agrishield.org").first():
         return
-    # Master crops & policies
-    seed_database(db)
+    # Master crops & policies (test-only; the application itself starts empty)
+    seed_test_catalog(db)
 
     # Test Users
     farmer = User(
@@ -265,8 +339,25 @@ def client(db_session):
             pass
 
     app.dependency_overrides[get_db] = override_get_db
+
+    class DeviceKeyTestClient:
+        """Adds the device key to telemetry frames unless a test supplies its own."""
+
+        def __init__(self, inner):
+            self._inner = inner
+
+        def post(self, url, *args, **kwargs):
+            if str(url).endswith("/telemetry/ingest"):
+                headers = dict(kwargs.get("headers") or {})
+                headers.setdefault("X-Device-Key", TEST_DEVICE_KEY)
+                kwargs["headers"] = headers
+            return self._inner.post(url, *args, **kwargs)
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
     with TestClient(app) as test_client:
-        yield test_client
+        yield DeviceKeyTestClient(test_client)
     app.dependency_overrides.clear()
 
 

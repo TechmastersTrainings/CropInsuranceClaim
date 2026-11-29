@@ -1,14 +1,16 @@
 import React from "react";
 import { useParams, Link } from "react-router-dom";
-import { Compass, MapPin, Sprout, FileText, ArrowLeft, ShieldCheck, Thermometer, Droplet, Radio } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { Compass, ArrowLeft } from "lucide-react";
+import { useApp } from "../context/useApp";
 
 export function FarmDetailsPage() {
   const { farmId } = useParams();
-  const { farms, telemetrySeries } = useApp();
+  const { farms, telemetrySeries, devices } = useApp();
 
   const farm = farms.find(f => String(f.id) === String(farmId));
-  const latest = telemetrySeries.length > 0 ? telemetrySeries[telemetrySeries.length - 1] : { temp: "--", moisture: "--" };
+  const farmDevice = devices.find((d) => String(d.farmId) === String(farm?.id)) || null;
+  const farmReadings = telemetrySeries.filter((r) => String(r.farmPlotId) === String(farm?.id));
+  const latest = farmReadings.length ? farmReadings[farmReadings.length - 1] : null;
 
   if (!farm) {
     return (
@@ -67,11 +69,11 @@ export function FarmDetailsPage() {
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span style={{ color: "var(--text-muted)" }}>Latitude:</span>
-              <span>{farm.latitude}° N</span>
+              <span>{farm.latitude != null ? `${farm.latitude}° N` : "—"}</span>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span style={{ color: "var(--text-muted)" }}>Longitude:</span>
-              <span>{farm.longitude}° E</span>
+              <span>{farm.longitude != null ? `${farm.longitude}° E` : "—"}</span>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span style={{ color: "var(--text-muted)" }}>Soil Type:</span>
@@ -95,15 +97,15 @@ export function FarmDetailsPage() {
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span style={{ color: "var(--text-muted)" }}>Sowing Date:</span>
-              <span>{farm.sowingDate || "2026-06-15"}</span>
+              <span>{farm.sowingDate || "Not recorded"}</span>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span style={{ color: "var(--text-muted)" }}>Expected Harvest:</span>
-              <span>{farm.expectedHarvest || "2026-11-20"}</span>
+              <span>{farm.expectedHarvest || "Not recorded"}</span>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span style={{ color: "var(--text-muted)" }}>Growth Stage:</span>
-              <span className="badge badge-approved">Flowering & Boll Formation</span>
+              <span className="badge badge-review">Not recorded</span>
             </div>
           </div>
         </div>
@@ -115,19 +117,21 @@ export function FarmDetailsPage() {
           <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: "0.88rem" }}>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span style={{ color: "var(--text-muted)" }}>Node ID:</span>
-              <strong style={{ fontFamily: "var(--font-mono)" }}>ESP-DEV-001</strong>
+              <strong style={{ fontFamily: "var(--font-mono)" }}>{farmDevice?.id || "No device assigned"}</strong>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span style={{ color: "var(--text-muted)" }}>Node Status:</span>
-              <span className="badge badge-approved">Online (2m ago)</span>
+              <span className={`badge ${farmDevice?.status === "Online" ? "badge-approved" : "badge-review"}`}>
+                {farmDevice?.status || "No status reported"}
+              </span>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span style={{ color: "var(--text-muted)" }}>Soil Moisture:</span>
-              <strong>{latest.moisture}%</strong>
+              <strong>{latest ? `${latest.moisture ?? "—"}%` : "—"}</strong>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span style={{ color: "var(--text-muted)" }}>Surface Temp:</span>
-              <strong>{latest.temp}°C</strong>
+              <strong>{latest ? `${latest.temp ?? "—"}°C` : "—"}</strong>
             </div>
           </div>
         </div>

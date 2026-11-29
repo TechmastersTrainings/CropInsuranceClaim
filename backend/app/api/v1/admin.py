@@ -54,7 +54,7 @@ def publish_policy_template(
     if db.query(InsurancePolicy).filter(InsurancePolicy.policy_code == pol_in.policy_code).first():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Policy code already exists")
     if not (0 <= pol_in.deductible_percent < 100):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="deductible_percent must be in [0, 100)")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="deductible_percent must be in [0, 100)")
     policy = InsurancePolicy(
         policy_code=pol_in.policy_code,
         title=pol_in.title,
@@ -94,7 +94,7 @@ def provision_user(
     if db.query(User).filter(User.email == str(user_in.email)).first():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A user with this email address already exists.")
     if len(user_in.password) < 8:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Password must be at least 8 characters.")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Password must be at least 8 characters.")
     user = User(
         email=str(user_in.email),
         full_name=user_in.full_name,

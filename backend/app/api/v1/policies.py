@@ -134,7 +134,7 @@ def apply_for_insurance_with_documents(
     """Submits an insurance policy application with mandatory land/crop verification documents."""
     if not files:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="At least one supporting document (land record, sowing proof, or field photo) is required to apply for insurance.",
         )
 
@@ -224,7 +224,7 @@ def verify_enrollment_and_documents(
     allowed_document = {"VERIFIED", "PENDING_REVIEW", "REJECTED", "FLAGGED"}
     if verification.enrollment_status not in allowed_enrollment or verification.document_status not in allowed_document:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"enrollment_status must be one of {sorted(allowed_enrollment)}; document_status one of {sorted(allowed_document)}",
         )
     enrollment.status = verification.enrollment_status

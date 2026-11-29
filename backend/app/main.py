@@ -2,34 +2,36 @@ import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 
 from backend.app.core.config import settings
 from backend.app.db.base import Base
 from backend.app.db.session import engine, get_db, SessionLocal
-from backend.app.db.seed_data import seed_database, seed_demo_users
+from backend.app.db.seed_data import seed_admin_user
 import backend.app.models  # noqa: F401  (registers every ORM table on Base.metadata)
 from backend.app.api.v1.router import api_router
+
+# StaticFiles requires the directory to exist at import time.
+os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Lifecycle startup handler: ensures storage directories exist, creates database schema and seeds initial records."""
+    """Lifecycle startup handler: ensures storage exists, creates the schema and bootstraps the admin."""
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-    
-    # Initialize DB Schema
+
+    # Fresh development/test databases get the full schema. Existing deployments should
+    # upgrade with Alembic (see backend/migrations) instead of relying on create_all.
     Base.metadata.create_all(bind=engine)
-    
-    # Seed safe demo dataset
+
     db = SessionLocal()
     try:
-        seed_database(db)
-        if settings.SEED_DEMO_USERS:
-            seed_demo_users(db)
+        seed_admin_user(db)
     finally:
         db.close()
-        
+
     yield
 
 
@@ -57,6 +59,9 @@ if settings.CORS_ORIGINS or settings.CORS_ORIGIN_REGEX:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+# Evidence documents and enrollment files written by core/storage.py are served from here.
+app.mount("/uploads", StaticFiles(directory=settings.UPLOAD_DIR), name="uploads")
 
 # Include API v1 Router
 app.include_router(api_router, prefix=settings.API_V1_PREFIX)

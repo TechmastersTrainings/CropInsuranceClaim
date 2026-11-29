@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { Layers, ShieldCheck, Hash, CheckCircle2, Search, ExternalLink, Cpu, FileText, Check, ShieldAlert } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { Layers, ShieldCheck, CheckCircle2, Search, ShieldAlert } from "lucide-react";
+import { useApp } from "../context/useApp";
 import { verifyLedgerIntegrity } from "../services/api";
 
 export function BlockchainLedgerPage() {
@@ -14,6 +14,8 @@ export function BlockchainLedgerPage() {
     (b.claimId || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
     (b.event || "").toLowerCase().includes(searchTerm.toLowerCase())
   );
+
+  const eventTypeCount = new Set(ledger.map((b) => b.event).filter(Boolean)).size;
 
   // Server-side verification: the backend re-derives every block's data and header hash from
   // genesis to tip and reports the first tampered block. Nothing is assumed client-side.
@@ -59,7 +61,7 @@ export function BlockchainLedgerPage() {
             <span>{isAuditing ? "Auditing Hash Pointers..." : "Verify Ledger Integrity"}</span>
           </button>
           <span className="badge badge-blockchain" style={{ padding: "6px 12px", fontSize: "0.85rem" }}>
-            <ShieldCheck size={16} /> Channel: cropinsurancechannel (Active)
+            <ShieldCheck size={16} /> {auditResult ? `Audit: ${auditResult.status}` : "Audit not run"}
           </span>
         </div>
       </div>
@@ -78,38 +80,37 @@ export function BlockchainLedgerPage() {
         </div>
       )}
 
-      {/* Network Health KPI Summary */}
       <div className="grid-4" style={{ marginBottom: 24 }}>
         <div className="card" style={{ padding: 16 }}>
-          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase" }}>Current Block Height</div>
+          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase" }}>Total Blocks</div>
           <div style={{ fontSize: "1.4rem", fontWeight: 700, color: "var(--color-blockchain)", marginTop: 4 }}>
-            #{ledger.length > 0 ? ledger[0]?.blockNumber : 0}
+            {ledger.length}
           </div>
-          <div style={{ fontSize: "0.75rem", color: "var(--color-primary-light)", marginTop: 2 }}>Zero orphaned blocks</div>
+          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: 2 }}>From the backend ledger</div>
         </div>
 
         <div className="card" style={{ padding: 16 }}>
-          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase" }}>Endorsing Peers</div>
+          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase" }}>Latest Block</div>
           <div style={{ fontSize: "1.4rem", fontWeight: 700, color: "var(--text-main)", marginTop: 4 }}>
-            4 Peers (2 Orgs)
+            {ledger.length ? `#${ledger[0]?.blockNumber ?? "—"}` : "—"}
           </div>
-          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: 2 }}>Org1MSP, Org2MSP</div>
+          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: 2 }}>Most recent entry</div>
         </div>
 
         <div className="card" style={{ padding: 16 }}>
-          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase" }}>Consensus Engine</div>
-          <div style={{ fontSize: "1.4rem", fontWeight: 700, color: "var(--color-main)", marginTop: 4 }}>
-            Raft (CFT)
+          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase" }}>Event Types</div>
+          <div style={{ fontSize: "1.4rem", fontWeight: 700, color: "var(--text-main)", marginTop: 4 }}>
+            {eventTypeCount}
           </div>
-          <div style={{ fontSize: "0.75rem", color: "var(--color-primary)", marginTop: 2 }}>Leader synced</div>
+          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: 2 }}>Distinct recorded events</div>
         </div>
 
         <div className="card" style={{ padding: 16 }}>
-          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase" }}>Smart Contract (Chaincode)</div>
-          <div style={{ fontSize: "1.4rem", fontWeight: 700, color: "var(--color-main)", marginTop: 4 }}>
-            crop_insurance_cc:1.0
+          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase" }}>Audit Status</div>
+          <div style={{ fontSize: "1.4rem", fontWeight: 700, color: "var(--text-main)", marginTop: 4 }}>
+            {auditResult?.status || "Not run"}
           </div>
-          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: 2 }}>Deterministic execution</div>
+          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: 2 }}>Backend integrity check</div>
         </div>
       </div>
 
@@ -120,7 +121,7 @@ export function BlockchainLedgerPage() {
           <input
             type="text"
             className="form-control"
-            placeholder="Search blocks by Tx Hash, Claim ID (e.g. CLM-2026-881), or Event Name..."
+            placeholder="Search blocks by transaction hash, claim ID or event..."
             style={{ paddingLeft: 34 }}
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
@@ -132,9 +133,9 @@ export function BlockchainLedgerPage() {
       {filtered.length === 0 ? (
         <div className="card" style={{ textAlign: "center", padding: "40px 20px" }}>
           <Layers size={40} style={{ color: "var(--text-muted)", margin: "0 auto 12px" }} />
-          <h3 style={{ fontSize: "1.1rem", fontWeight: 700, marginBottom: 6 }}>No Blocks Committed in Channel Yet</h3>
+          <h3 style={{ fontSize: "1.1rem", fontWeight: 700, marginBottom: 6 }}>No ledger blocks yet — records appear here as backend events are written</h3>
           <p style={{ color: "var(--text-muted)", fontSize: "0.88rem", maxWidth: 440, margin: "0 auto 16px" }}>
-            When claims are submitted, assessed, and settled, peer-endorsed transactions and cryptographic block receipts will be committed here.
+            {searchTerm ? "No block matches your search." : "Blocks are populated from claim and evidence activity."}
           </p>
         </div>
       ) : (

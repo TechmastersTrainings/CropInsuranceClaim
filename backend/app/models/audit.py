@@ -43,5 +43,8 @@ class BlockchainBlockRecord(Base):
     previous_hash = Column(String(66), nullable=True)
     data_hash = Column(String(64), nullable=True)
     block_hash = Column(String(66), nullable=True, index=True)
+    # HMAC-SHA256 over the full canonical block, keyed by settings.SECRET_KEY.
+    # NULL only for legacy rows written before authenticated chaining was introduced.
+    chain_mac = Column(String(64), nullable=True)
     payload_json = Column(Text, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))

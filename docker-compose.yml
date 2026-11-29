@@ -34,11 +34,13 @@ services:
       SECRET_KEY: agrishield_production_secret_key_2026_entropy_secure
       ALGORITHM: HS256
       ACCESS_TOKEN_EXPIRE_MINUTES: 1440
-      # "demo" seeds the README demo accounts; set ENVIRONMENT=production (and a real SECRET_KEY)
-      # for a real deployment, which disables demo seeding and refuses insecure secrets.
+      # No demo accounts are seeded in any environment. Only the single bootstrap admin
+      # (see backend/app/db/seed_data.py) is created; all other data is added by users.
       ENVIRONMENT: demo
       UPLOAD_DIR: /app/uploads
-      IOT_INGEST_API_KEY: ${IOT_INGEST_API_KEY:-}
+      # Ingestion fails closed when this is empty. Set a real secret in .env for shared deployments.
+      IOT_INGEST_API_KEY: ${IOT_INGEST_API_KEY:-local_dev_device_key_change_me_123456}
+      IOT_AUTO_PROVISION_DEVICES: "false"
       CORS_ORIGINS: "http://localhost,http://localhost:5173,http://localhost:80"
     volumes:
       - uploads:/app/uploads
@@ -74,7 +76,8 @@ services:
       PYTHONPATH: /app
       # Inside the compose network the backend is reachable by service name, not 127.0.0.1
       AGRISHIELD_INGEST_URL: http://backend:8000/api/v1/telemetry/ingest
-      IOT_INGEST_API_KEY: ${IOT_INGEST_API_KEY:-}
+      # Must match the backend key (same default) or telemetry frames are rejected.
+      IOT_INGEST_API_KEY: ${IOT_INGEST_API_KEY:-local_dev_device_key_change_me_123456}
       SIM_CYCLES: "20"
     depends_on:
       backend:

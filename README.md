@@ -140,16 +140,25 @@ docker compose up --build -d
 ### Option 2: Local Development Setup
 
 #### 1. Backend & AI Setup
-```bash
-cd backend
-python -m venv venv
-.\venv\Scripts\activate       # On Windows
-# source venv/bin/activate    # On Linux/macOS
+Use the setup script to create the virtualenv and install **all** Python (including pandas)
+and frontend dependencies:
 
-pip install -r requirements.txt
+```powershell
+powershell -File scripts\setup_dev.ps1     # Windows
+# bash scripts/setup_dev.sh                # Linux/macOS
 ```
 
-Run database migrations and start server:
+Or do it manually from the repository root:
+
+```bash
+python -m venv backend/venv
+.\backend\venv\Scripts\activate       # On Windows
+# source backend/venv/bin/activate    # On Linux/macOS
+pip install -r backend/requirements.txt
+```
+
+The test suite must run with this interpreter (the system Python may lack pandas).
+Start the server with:
 ```bash
 python -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
 ```
@@ -168,7 +177,7 @@ Access the frontend at `http://127.0.0.1:5173`.
 
 ## Running the Automated Test Suite
 
-All 94 automated unit, integration, and security tests can be executed across all components with:
+All 102 automated unit, integration, and security tests can be executed across all components with:
 
 ```bash
 .\backend\venv\Scripts\python.exe -m pytest -v
@@ -188,7 +197,9 @@ All 94 automated unit, integration, and security tests can be executed across al
 | **IoT Subsystem** | `iot/tests/test_*.py` | 6 | ESP32 physics, CRC32 consistency, offline flash buffering, API frame ingestion |
 | **Blockchain** | `blockchain/tests/test_*.py` | 7 | Merkle tree calculation, SHA-256 block pointers, ledger immutability & tamper detection |
 | **Gap regression** | `backend/tests/test_gap_fixes.py` | 16 | RBAC, enrollment rules, payout, lifecycle, ledger tamper detection |
-| **Total (all suites)** | | **94 Passed** | **100% Pass Rate** |
+| **Bootstrap/IoT security** | `backend/tests/test_bootstrap_security.py` | 3 | Single seeded admin, fail-closed telemetry ingestion, `/uploads` serving |
+| **Ledger HMAC** | `backend/tests/test_ledger_hmac.py` | 5 | Metadata tampering, MAC forgery and full-chain recomputation detection |
+| **Total (all suites)** | | **102 Passed** | **100% Pass Rate** |
 
 ---
 
@@ -197,8 +208,10 @@ All 94 automated unit, integration, and security tests can be executed across al
 An end-to-end audit fixed the gaps that kept the subsystems from working together; see
 `AUDIT_GAP_REPORT.md` for the full list. Behaviour changes worth knowing:
 
-- Telemetry frames must carry `sequence_number`; the backend recomputes the CRC32 and rejects
-  corrupted (422), replayed (409) or mis-bound (409) frames.
+- Telemetry frames must carry `sequence_number` **and** a valid `X-Device-Key`; the backend
+  recomputes the CRC32 and rejects corrupted (422), replayed (409) or mis-bound (409) frames.
+  Ingestion fails closed when `IOT_INGEST_API_KEY` is unset, and unknown devices are rejected
+  unless explicitly provisioned by an admin/farmer.
 - Claims require an ACTIVE/VERIFIED enrollment; approval pays the PMFBY formula
   (`(loss - deductible) / (100 - deductible) x sum insured`) unless an officer overrides it (capped).
 - Self-registration creates farmers only; other roles via `POST /api/v1/admin/users`.
@@ -211,17 +224,22 @@ An end-to-end audit fixed the gaps that kept the subsystems from working togethe
 Backend on Render (`render.yaml`), frontend on Vercel (`frontend/vercel.json`), database on
 Neon Postgres. Step-by-step instructions: [`DEPLOY.md`](DEPLOY.md).
 
-## Default Seed Credentials
+## Bootstrap Administrator (only seeded account)
 
-Seeded when `SEED_DEMO_USERS=true` (default outside production; Docker uses `ENVIRONMENT=demo`).
+On an empty database the backend creates exactly one account:
 
+| Role | Email | Password |
+| :--- | :--- | :--- |
+| **Administrator** | `techmastersinnovations@gmail.com` | `Fri10Feb@2023` |
 
-| Role | Email | Password | Preloaded Context |
-| :--- | :--- | :--- | :--- |
-| **Farmer** | `farmer.rajesh@agrishield.org` | `Farmer@2026` | Dharwad North Plot #4B (Cotton), Policy POL-2026-KA-001 |
-| **Insurer** | `officer.suresh@icici-agri.com` | `Insurer@2026` | Claims Adjudication & Payout Authorization |
-| **Administrator** | `admin.sunita@agrishield.org` | `Admin@2026` | Multi-crop configurations, policy underwriting parameters |
-| **Auditor** | `v.sharma@agri.gov.in` | `Auditor@2026` | Blockchain ledger inspection & sovereign regulatory audit |
+Change this password immediately after first login. No other users, crops, policies, farm plots,
+sensor devices, claims, telemetry readings, notifications or ledger blocks are seeded. Add all
+operational data through the UI or the authenticated APIs (`POST /admin/users`,
+`POST /admin/crops`, `POST /admin/policies`, `/farms`, `/devices`, etc.).
+
+Telemetry ingestion requires `IOT_INGEST_API_KEY` to be configured on the backend and sent as
+`X-Device-Key` by simulators/firmware (see `.env.example`). Leave it unset to disable ingestion
+entirely — an unauthenticated frame is never accepted.
 
 ---
 

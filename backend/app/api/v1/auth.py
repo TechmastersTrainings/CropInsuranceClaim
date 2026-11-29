@@ -61,7 +61,7 @@ def register(user_in: UserRegister, db: Session = Depends(get_db)):
             ),
         )
     if len(user_in.password) < 6:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Password must be at least 6 characters.")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Password must be at least 6 characters.")
     phone_digits = normalize_phone_digits(user_in.phone)
     resolved_email = (
         str(user_in.email)

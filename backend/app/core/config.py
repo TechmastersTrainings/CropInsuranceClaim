@@ -29,9 +29,6 @@ class Settings(BaseSettings):
     # fails the boot loudly instead of silently writing into an ephemeral SQLite file.
     ALLOW_SQLITE_FALLBACK: bool = True
 
-    # Seeds the four demo accounts listed in README.md (never enable in production)
-    SEED_DEMO_USERS: bool = True
-
     # Public self-registration is limited to farmers. Insurer / admin / auditor accounts are
     # provisioned by an administrator (POST /api/v1/admin/users) unless this is enabled.
     ALLOW_PRIVILEGED_SELF_REGISTRATION: bool = False
@@ -51,10 +48,11 @@ class Settings(BaseSettings):
     UPLOAD_DIR: str = "./backend/uploads"
     MAX_UPLOAD_SIZE_BYTES: int = 15 * 1024 * 1024  # 15 MB
 
-    # IoT ingestion: when set, devices must send this value in the X-Device-Key header
+    # IoT ingestion always requires this shared secret in the X-Device-Key header.
+    # An empty value DISABLES ingestion (fail closed) rather than allowing anonymous frames.
     IOT_INGEST_API_KEY: str = ""
-    # Auto-register unknown device identifiers on first frame (development convenience)
-    IOT_AUTO_PROVISION_DEVICES: bool = True
+    # Unknown devices are rejected by default; provision them explicitly via /devices.
+    IOT_AUTO_PROVISION_DEVICES: bool = False
 
     # Blockchain Network
     FABRIC_CHANNEL_NAME: str = "cropinsurancechannel"
@@ -87,9 +85,11 @@ class Settings(BaseSettings):
         if self.is_production:
             if self.SECRET_KEY == INSECURE_DEFAULT_SECRET or len(self.SECRET_KEY) < 32:
                 raise ValueError("SECRET_KEY must be set to a random value of at least 32 characters in production.")
-            if self.SEED_DEMO_USERS:
-                logger.warning("SEED_DEMO_USERS is enabled in production; disabling demo account seeding.")
-                self.SEED_DEMO_USERS = False
+            if len(self.IOT_INGEST_API_KEY) < 16:
+                raise ValueError("IOT_INGEST_API_KEY must be set to a secret of at least 16 characters in production.")
+            if self.IOT_AUTO_PROVISION_DEVICES:
+                logger.warning("IOT_AUTO_PROVISION_DEVICES is disabled in production.")
+                self.IOT_AUTO_PROVISION_DEVICES = False
         return self
 
     @property

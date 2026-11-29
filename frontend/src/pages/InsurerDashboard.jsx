@@ -1,16 +1,18 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { ShieldCheck, CheckCircle2, Clock, AlertTriangle, ArrowRight, TrendingUp, Users, FileText } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { ShieldCheck, CheckCircle2, Clock, ArrowRight, TrendingUp, FileText } from "lucide-react";
+import { useApp } from "../context/useApp";
 import { StatCard } from "../components/StatCard";
-import { StatusBadge } from "../components/StatusBadge";
 
 export function InsurerDashboard() {
   const { claims, policies, user } = useApp();
 
   const pendingClaims = claims.filter(c => c.status === "Submitted" || c.status === "Under Review");
   const approvedClaims = claims.filter(c => c.status === "Approved" || c.status === "Settled");
-  const totalApprovedValue = approvedClaims.reduce((acc, c) => acc + c.claimedAmount, 0);
+  const totalApprovedValue = approvedClaims.reduce(
+    (acc, c) => acc + Number(c.approvedAmount ?? c.claimedAmount ?? 0),
+    0
+  );
 
   return (
     <div className="page-container">
@@ -21,7 +23,7 @@ export function InsurerDashboard() {
             <span>Insurance Underwriter & Claims Workspace</span>
           </h1>
           <p className="page-subtitle">
-            Officer: {user?.name || "Dr. Anand Rao (Loss Assessor)"} | Underwriter: National Agri-Insurance Corp (NAIC)
+            {user?.name || user?.email || "No session user"}{user?.role ? ` | Role: ${user.role}` : ""}
           </p>
         </div>
         <div style={{ display: "flex", gap: 10 }}>
@@ -44,21 +46,21 @@ export function InsurerDashboard() {
           icon={CheckCircle2}
           label="Total Approved Claims"
           value={approvedClaims.length}
-          trend="Blockchain Anchored"
+          trend="From claim records"
           trendType="positive"
         />
         <StatCard
           icon={TrendingUp}
           label="Settlement Commitments"
           value={`₹${totalApprovedValue.toLocaleString("en-IN")}`}
-          trend="Parametric Triggers Met"
+          trend="Approved claim amounts"
           trendType="positive"
         />
         <StatCard
           icon={FileText}
           label="Active Underwritten Policies"
           value={policies.length}
-          trend="Kharif 2026 Season"
+          trend="Policy registry"
           trendType="neutral"
         />
       </div>
@@ -92,10 +94,10 @@ export function InsurerDashboard() {
               {pendingClaims.map((claim) => (
                 <tr key={claim.id}>
                   <td><strong>{claim.id}</strong></td>
-                  <td>{claim.farmerName}</td>
-                  <td>{claim.farmName} ({claim.crop})</td>
-                  <td>{claim.damageReason}</td>
-                  <td><strong>₹{claim.claimedAmount.toLocaleString("en-IN")}</strong></td>
+                  <td>{claim.farmerName || "—"}</td>
+                  <td>{claim.farmName} ({claim.crop || "—"})</td>
+                  <td>{claim.damageReason || "—"}</td>
+                  <td><strong>₹{Number(claim.claimedAmount || 0).toLocaleString("en-IN")}</strong></td>
                   <td>
                     <span className="badge badge-evidence">
                       {claim.aiAssessment.conditionIndicator}
@@ -111,7 +113,7 @@ export function InsurerDashboard() {
               {pendingClaims.length === 0 && (
                 <tr>
                   <td colSpan={7} style={{ textAlign: "center", padding: "24px", color: "var(--text-muted)" }}>
-                    No pending claims in queue. All submissions have been processed.
+                    No pending claims yet — new submissions will appear here.
                   </td>
                 </tr>
               )}

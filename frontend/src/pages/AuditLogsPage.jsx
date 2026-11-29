@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { Shield, Download, Search, Filter } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { Shield, Download, Search } from "lucide-react";
+import { useApp } from "../context/useApp";
 
 export function AuditLogsPage() {
   const { auditLogs } = useApp();

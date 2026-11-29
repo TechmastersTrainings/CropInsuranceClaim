@@ -22,8 +22,8 @@ import {
   LogOut,
   BadgeCheck
 } from "lucide-react";
-import { useApp } from "../context/AppContext";
-import { useLocale } from "../locales";
+import { useApp } from "../context/useApp";
+import { useLocale } from "../locales/useLocale";
 
 export function Sidebar() {
   const { user, logoutUserSession } = useApp();
@@ -85,25 +85,23 @@ export function Sidebar() {
 
   let activeLinks = farmerLinks;
   let roleTitle = "Farmer Workspace";
-  let roleBadge = "🌾 Verified Farmer";
-  let idTag = user.survey || user.landSurveyNumber || "PMFBY-KA-88219";
+  let roleBadge = "Farmer";
 
   if (currentRole === "INSURER") {
     activeLinks = insurerLinks;
     roleTitle = "Underwriting Portal";
-    roleBadge = "🏢 Licensed Insurer";
-    idTag = user.licenseId || "IRDAI/NL-042";
+    roleBadge = "Insurer";
   } else if (currentRole === "ADMIN") {
     activeLinks = adminLinks;
     roleTitle = "Admin Control Suite";
-    roleBadge = "⚡ System Admin";
-    idTag = user.division || "SEC-OPS-L3";
+    roleBadge = "Admin";
   } else if (currentRole === "AUDITOR") {
     activeLinks = auditorLinks;
     roleTitle = "Statutory Audit Cell";
-    roleBadge = "🏛️ Govt. Auditor";
-    idTag = user.govId || "GOV-PMFBY-707";
+    roleBadge = "Auditor";
   }
+
+  const identityTag = user.email || user.name || "—";
 
   return (
     <aside style={{
@@ -169,8 +167,8 @@ export function Sidebar() {
             <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--color-primary)" }}></span>
             Active Session
           </span>
-          <span style={{ fontWeight: 600, color: "var(--text-main)", maxWidth: 100, overflow: "hidden", textOverflow: "ellipsis" }}>
-            {idTag}
+          <span style={{ fontWeight: 600, color: "var(--text-main)", maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis" }} title={identityTag}>
+            {identityTag}
           </span>
         </div>
       </div>

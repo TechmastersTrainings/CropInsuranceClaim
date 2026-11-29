@@ -34,9 +34,13 @@ class TelemetryAnomalyInjector:
 
     def _post(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         req_data = json.dumps(payload).encode("utf-8")
-        headers = {"Content-Type": "application/json"}
-        if os.environ.get("IOT_INGEST_API_KEY"):
-            headers["X-Device-Key"] = os.environ["IOT_INGEST_API_KEY"]
+        key = os.environ.get("IOT_INGEST_API_KEY", "")
+        if not key:
+            raise RuntimeError(
+                "IOT_INGEST_API_KEY is not set. Export the key configured on the backend "
+                "before injecting frames."
+            )
+        headers = {"Content-Type": "application/json", "X-Device-Key": key}
         req = urllib.request.Request(self.server_url, data=req_data, headers=headers, method="POST")
         try:
             with urllib.request.urlopen(req, timeout=3.0) as resp:

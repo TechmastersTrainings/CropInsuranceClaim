@@ -1,7 +1,7 @@
 import React from "react";
 import { Navigate, useLocation, Link } from "react-router-dom";
 import { ShieldAlert, ArrowRight, UserCheck, Lock } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { useApp } from "../context/useApp";
 
 export function ProtectedRoute({ children, allowedRoles }) {
   const { user } = useApp();

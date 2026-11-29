@@ -1,25 +1,14 @@
 import React from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
-  ShieldCheck,
-  Sprout,
   Activity,
   Radio,
   Layers,
   ArrowRight,
-  CheckCircle2,
-  FileText,
-  Lock,
-  PhoneCall,
   Clock,
-  Compass,
-  Cpu,
-  Users,
-  Calculator,
-  Shield,
-  Check
+  Calculator
 } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { useApp } from "../context/useApp";
 
 export function LandingPage() {
   const { user } = useApp();

@@ -26,8 +26,9 @@ const char* WIFI_PASS = "AgriIoT@2026";
 const char* INGESTION_ENDPOINT = "http://192.168.1.100:8000/api/v1/telemetry/ingest";
 const char* DEVICE_IDENTIFIER = "ESP-DEV-001";
 const int FARM_PLOT_ID = 1;
-// Must match IOT_INGEST_API_KEY on the backend when that setting is enabled (empty = not sent)
-const char* DEVICE_INGEST_KEY = "";
+// Must match IOT_INGEST_API_KEY on the backend. Ingestion is fail-closed: the firmware
+// refuses to post until this placeholder is replaced with the configured secret.
+const char* DEVICE_INGEST_KEY = "REPLACE_WITH_IOT_INGEST_API_KEY";
 const uint64_t SLEEP_SECONDS = 900;
 const int BATTERY_ADC_PIN = 35;  // via 1:2 divider
 
@@ -97,12 +98,14 @@ bool isTransientFailure(int httpCode) {
 }
 
 int postFrame(const String& payload) {
+    if (strcmp(DEVICE_INGEST_KEY, "REPLACE_WITH_IOT_INGEST_API_KEY") == 0 || strlen(DEVICE_INGEST_KEY) == 0) {
+        Serial.println("FATAL: DEVICE_INGEST_KEY is not configured; refusing to send telemetry");
+        return -1;  // transient failure: frame stays buffered
+    }
     HTTPClient http;
     http.begin(INGESTION_ENDPOINT);
     http.addHeader("Content-Type", "application/json");
-    if (strlen(DEVICE_INGEST_KEY) > 0) {
-        http.addHeader("X-Device-Key", DEVICE_INGEST_KEY);
-    }
+    http.addHeader("X-Device-Key", DEVICE_INGEST_KEY);
     int code = http.POST(payload);
     http.end();
     return code;

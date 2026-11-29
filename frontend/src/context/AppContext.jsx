@@ -1,8 +1,5 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import {
-  CROPS_CATALOG,
-  POLICIES_DATA
-} from "../data/mockData";
+import React, { useState, useEffect, useCallback } from "react";
+import { AppContext } from "./appContext";
 import {
   checkBackendHealth,
   fetchCropsRegistry,
@@ -68,6 +65,7 @@ const mapAuditLog = (l) => ({
 // Oldest -> newest so line charts read left to right
 const mapTelemetrySeries = (readings) =>
   [...readings].reverse().map((r) => ({
+    id: r.id,
     time: r.recorded_at ? new Date(r.recorded_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "",
     temp: r.temperature,
     moisture: r.moisture,
@@ -78,46 +76,55 @@ const mapTelemetrySeries = (readings) =>
     crcValid: r.crc_valid
   }));
 
-const mapClaim = (c) => ({
-  id: c.claim_number || `CLM-${c.id}`,
-  backendId: c.id,
-  farmerId: c.farmer_id,
-  farmId: c.farm_plot_id,
-  farmName: `Plot #${c.farm_plot_id}`,
-  policyId: c.policy_id,
-  claimedAmount: c.claimed_amount,
-  approvedAmount: c.approved_amount,
-  damageReason: c.damage_reason,
-  eventDate: c.damage_event_date,
-  submissionDate: c.created_at ? c.created_at.split("T")[0] : "",
-  status: c.status,
-  blockchainTx: c.blockchain_tx_hash || "",
-  aiAssessment: {
-    status: c.ai_condition_indicator ? "Completed" : "Assessment Pending",
-    conditionIndicator: c.ai_condition_indicator || "In-situ & satellite telemetry verification",
-    estimatedDamagePct: c.ai_loss_percentage || 0,
-    weatherCorrelationScore: c.weather_correlation_score || 0.0,
-    reviewRecommendation: c.status === "Approved" ? "Parametric Payout Authorized" : "Under Adjudication",
-    sensorAnomalyNoted: c.officer_remarks || "Awaiting surveyor adjudication"
-  },
-  timeline: (c.transitions || []).map(t => ({
-    step: `Status: ${t.to_state}`,
-    timestamp: t.created_at ? new Date(t.created_at).toLocaleString() : "",
-    actor: `${t.actor_name} (${t.actor_role}) - ${t.remarks || ""}`,
-    block: t.blockchain_block,
-    state: "Completed"
-  }))
-});
-
-const AppContext = createContext();
+const mapClaim = (c) => {
+  const hasAssessment = Boolean(c.ai_condition_indicator || c.ai_loss_percentage !== null && c.ai_loss_percentage !== undefined);
+  return {
+    id: c.claim_number || `Claim #${c.id}`,
+    backendId: c.id,
+    farmerId: c.farmer_id,
+    farmId: c.farm_plot_id,
+    farmName: `Plot #${c.farm_plot_id}`,
+    policyId: c.policy_id,
+    claimedAmount: c.claimed_amount,
+    approvedAmount: c.approved_amount,
+    damageReason: c.damage_reason,
+    eventDate: c.damage_event_date,
+    submissionDate: c.created_at ? c.created_at.split("T")[0] : "",
+    status: c.status,
+    blockchainTx: c.blockchain_tx_hash || "",
+    evidence: (c.evidence_items || []).map((e) => ({
+      id: e.id,
+      filename: e.filename,
+      sha256: e.sha256_hash,
+      type: e.evidence_type,
+      gps: e.gps_coordinates || "Not provided",
+      timestamp: e.uploaded_at ? new Date(e.uploaded_at).toLocaleString() : ""
+    })),
+    aiAssessment: {
+      status: hasAssessment ? "Completed" : "Not Assessed",
+      conditionIndicator: c.ai_condition_indicator || "Awaiting backend assessment",
+      estimatedDamagePct: c.ai_loss_percentage ?? 0,
+      weatherCorrelationScore: c.weather_correlation_score ?? 0.0,
+      reviewRecommendation: c.status === "Approved" ? "Parametric payout authorized" : "Pending officer decision",
+      sensorAnomalyNoted: c.officer_remarks || "No assessment remarks yet"
+    },
+    timeline: (c.transitions || []).map((t) => ({
+      step: `Status: ${t.to_state}`,
+      timestamp: t.created_at ? new Date(t.created_at).toLocaleString() : "",
+      actor: `${t.actor_name || "System"} (${t.actor_role || "platform"})${t.remarks ? ` - ${t.remarks}` : ""}`,
+      block: t.blockchain_block,
+      state: "Completed"
+    }))
+  };
+};
 
 export function AppProvider({ children }) {
-  // Dynamic session state: loads from localStorage or defaults to null (no hardcoded demo user)
+  // Session state comes from localStorage only; there is no built-in demo user.
   const [user, setUser] = useState(() => {
     try {
       const saved = localStorage.getItem("agrishield_user");
       return saved ? JSON.parse(saved) : null;
-    } catch (e) {
+    } catch {
       return null;
     }
   });
@@ -126,10 +133,10 @@ export function AppProvider({ children }) {
     return localStorage.getItem("agrishield_role") || "FARMER";
   });
 
-  // Zero-dummy data: User transactional states start strictly empty
+  // All business records start empty and are populated exclusively from the backend.
   const [farms, setFarms] = useState([]);
-  const [crops, setCrops] = useState(CROPS_CATALOG);
-  const [policies, setPolicies] = useState(POLICIES_DATA);
+  const [crops, setCrops] = useState([]);
+  const [policies, setPolicies] = useState([]);
   const [enrollments, setEnrollments] = useState([]);
   const [claims, setClaims] = useState([]);
   const [devices, setDevices] = useState([]);
@@ -137,22 +144,21 @@ export function AppProvider({ children }) {
   const [notifications, setNotifications] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [telemetrySeries, setTelemetrySeries] = useState([]);
-  
+
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [backendConnected, setBackendConnected] = useState(false);
-  const [demoMode, setDemoMode] = useState(false);
 
-  // Sync user-created records from the backend
+  // Sync user-owned records from the backend. Each request is independent: a 403 on one
+  // resource must not hide the records the caller is allowed to see.
   const loadUserDataFromBackend = useCallback(async () => {
     try {
       const token = localStorage.getItem("agrishield_token");
       if (!token) return;
 
-      // 1. Fetch user's registered farm plots
       try {
         const apiFarms = await fetchFarms();
         if (Array.isArray(apiFarms)) {
-          setFarms(apiFarms.map(f => ({
+          setFarms(apiFarms.map((f) => ({
             id: f.id,
             name: f.name,
             surveyNo: f.survey_number,
@@ -162,40 +168,36 @@ export function AppProvider({ children }) {
             taluk: f.taluk || "",
             district: f.district || "",
             state: f.state || "",
-            latitude: f.latitude || 0,
-            longitude: f.longitude || 0,
+            latitude: f.latitude,
+            longitude: f.longitude,
             soilType: f.soil_type || "",
             irrigation: f.irrigation_type || "",
             activeCrop: f.active_crop_name || "",
-            documentRef: f.document_ref || "VERIFIED_KHATA.pdf"
+            documentRef: f.document_ref || "Not provided"
           })));
         }
-      } catch (err) {
-        // User might not have plots yet
+      } catch {
+        // The caller may not have any plots yet.
       }
 
-      // 2. Fetch user's claims
       try {
         const apiClaims = await fetchClaims();
         if (Array.isArray(apiClaims)) {
           setClaims(apiClaims.map(mapClaim));
         }
-      } catch (err) {
-        // User might not have claims yet
+      } catch {
+        // The caller may not have any claims yet.
       }
 
-      // 3. Fetch farmer-policy enrollments
       try {
         const apiEnrollments = await fetchEnrollments();
         if (Array.isArray(apiEnrollments)) {
           setEnrollments(apiEnrollments);
         }
-      } catch (err) {
-        // User might not have enrollments yet
+      } catch {
+        // The caller may not have any enrollments yet.
       }
 
-      // 4. Devices, ledger, notifications, telemetry and (role-permitting) audit logs.
-      //    Each is independent: a 403 on one (e.g. audit logs for farmers) must not block the rest.
       const results = await Promise.allSettled([
         fetchDevices(),
         fetchBlockchainBlocks(),
@@ -214,51 +216,47 @@ export function AppProvider({ children }) {
     }
   }, []);
 
-  // Sync with real backend API on mount
+  // Catalogs are shared master data and are loaded even before a session exists.
   useEffect(() => {
     async function initBackend() {
       const health = await checkBackendHealth();
       if (health && health.status === "healthy") {
         setBackendConnected(true);
-        try {
-          // Fetch master certified crop catalog
-          const apiCrops = await fetchCropsRegistry();
-          if (apiCrops && apiCrops.length > 0) {
-            setCrops(apiCrops.map(c => ({
-              id: c.crop_code,
-              name: c.name,
-              season: c.season,
-              cycleDays: c.cycle_days,
-              minTemp: c.min_temp,
-              maxTemp: c.max_temp,
-              minRain: c.min_rain,
-              soilType: c.soil_type,
-              moistureThreshold: c.moisture_threshold
-            })));
-          }
+      }
 
-          // Fetch master PMFBY policies
-          const apiPolicies = await fetchPolicies();
-          if (apiPolicies && apiPolicies.length > 0) {
-            setPolicies(apiPolicies.map(p => ({
-              id: p.id,
-              policyCode: p.policy_code,
-              title: p.title,
-              provider: p.underwriter_name,
-              crop: p.crop_name,
-              season: p.season,
-              premiumPerAcre: p.premium_per_acre,
-              coveragePerAcre: p.coverage_per_acre,
-              triggerParam: p.trigger_parameter,
-              deductible: p.deductible_percent,
-              validUntil: p.valid_until
-            })));
-          }
-        } catch (e) {
-          // Keep master defaults
-        }
+      const [cropRes, policyRes] = await Promise.allSettled([fetchCropsRegistry(), fetchPolicies()]);
+      if (cropRes.status === "fulfilled" && Array.isArray(cropRes.value)) {
+        setCrops(cropRes.value.map((c) => ({
+          id: c.crop_code,
+          backendId: c.id,
+          name: c.name,
+          season: c.season,
+          cycleDays: c.cycle_days,
+          minTemp: c.min_temp,
+          maxTemp: c.max_temp,
+          minRain: c.min_rain,
+          soilType: c.soil_type,
+          moistureThreshold: c.moisture_threshold
+        })));
+      }
+      if (policyRes.status === "fulfilled" && Array.isArray(policyRes.value)) {
+        setPolicies(policyRes.value.map((p) => ({
+          id: p.id,
+          policyCode: p.policy_code,
+          title: p.title,
+          provider: p.underwriter_name,
+          licenseNo: p.license_number,
+          crop: p.crop_name,
+          season: p.season,
+          premiumPerAcre: p.premium_per_acre,
+          coveragePerAcre: p.coverage_per_acre,
+          triggerParameter: p.trigger_parameter,
+          deductible: p.deductible_percent,
+          validUntil: p.valid_until
+        })));
+      }
 
-        // If a session exists, load user records
+      if (localStorage.getItem("agrishield_token")) {
         loadUserDataFromBackend();
       }
     }
@@ -281,7 +279,9 @@ export function AppProvider({ children }) {
     try {
       localStorage.setItem("agrishield_user", JSON.stringify(userData));
       localStorage.setItem("agrishield_role", role);
-    } catch (e) {}
+    } catch {
+      // Storage can be disabled; the in-memory session still works.
+    }
     loadUserDataFromBackend();
   };
 
@@ -292,7 +292,9 @@ export function AppProvider({ children }) {
     try {
       localStorage.setItem("agrishield_user", JSON.stringify(userData));
       localStorage.setItem("agrishield_role", role);
-    } catch (e) {}
+    } catch {
+      // Storage can be disabled; the in-memory session still works.
+    }
     loadUserDataFromBackend();
   };
 
@@ -311,164 +313,144 @@ export function AppProvider({ children }) {
       localStorage.removeItem("agrishield_user");
       localStorage.removeItem("agrishield_role");
       localStorage.removeItem("agrishield_token");
-    } catch (e) {}
+    } catch {
+      // Storage can be disabled.
+    }
   };
 
   const switchRole = (newRole) => {
     setCurrentRole(newRole);
     try {
       localStorage.setItem("agrishield_role", newRole);
-    } catch (e) {}
+    } catch {
+      // Storage can be disabled.
+    }
     loadUserDataFromBackend();
   };
 
-  // Add new farm plot: Saves directly into the backend database
+  // Add new farm plot: persists to the backend before updating local state.
   const addFarm = async (newFarm) => {
-    try {
-      const created = await createFarmPlot({
-        name: newFarm.name,
-        survey_number: newFarm.surveyNo,
-        area_acres: parseFloat(newFarm.area) || 1.0,
-        village: newFarm.village || "",
-        taluk: newFarm.taluk || "",
-        district: newFarm.district || "",
-        state: newFarm.state || "",
-        latitude: newFarm.latitude ? parseFloat(newFarm.latitude) : null,
-        longitude: newFarm.longitude ? parseFloat(newFarm.longitude) : null,
-        soil_type: newFarm.soilType || "",
-        irrigation_type: newFarm.irrigation || "",
-        active_crop_name: newFarm.activeCrop || ""
-      });
+    const created = await createFarmPlot({
+      name: newFarm.name,
+      survey_number: newFarm.surveyNo,
+      area_acres: parseFloat(newFarm.area),
+      village: newFarm.village || "",
+      taluk: newFarm.taluk || "",
+      district: newFarm.district || "",
+      state: newFarm.state || "",
+      latitude: newFarm.latitude ? parseFloat(newFarm.latitude) : null,
+      longitude: newFarm.longitude ? parseFloat(newFarm.longitude) : null,
+      soil_type: newFarm.soilType || "",
+      irrigation_type: newFarm.irrigation || "",
+      active_crop_name: newFarm.activeCrop || ""
+    });
 
-      const mapped = {
-        id: created.id,
-        name: created.name,
-        surveyNo: created.survey_number,
-        area: created.area_acres,
-        unit: "Acres",
-        village: created.village,
-        taluk: created.taluk,
-        district: created.district,
-        state: created.state,
-        soilType: created.soil_type,
-        irrigation: created.irrigation_type,
-        activeCrop: created.active_crop_name,
-        latitude: created.latitude,
-        longitude: created.longitude,
-        documentRef: created.document_ref || "VERIFIED_KHATA.pdf"
-      };
+    const mapped = {
+      id: created.id,
+      name: created.name,
+      surveyNo: created.survey_number,
+      area: created.area_acres,
+      unit: "Acres",
+      village: created.village,
+      taluk: created.taluk,
+      district: created.district,
+      state: created.state,
+      soilType: created.soil_type,
+      irrigation: created.irrigation_type,
+      activeCrop: created.active_crop_name,
+      latitude: created.latitude,
+      longitude: created.longitude,
+      documentRef: created.document_ref || "Not provided"
+    };
 
-      setFarms(prev => [mapped, ...prev]);
-      return mapped;
-    } catch (err) {
-      // Surface the real failure: a locally invented record would look saved but never reach the database
-      console.error("Backend error saving farm plot:", err);
-      throw err;
-    }
+    setFarms((prev) => [mapped, ...prev]);
+    return mapped;
   };
 
-  // Add new claim: Saves directly into the backend database & triggers FSM state transition
+  // Add new claim: persists to the backend; no claim number or hash is invented on failure.
   const addClaim = async (newClaim) => {
     if (!user) {
       throw new Error("Authentication Required: Only authenticated farmers can submit claims under PMFBY regulations.");
     }
+    const farmPlotId = Number(newClaim.farmId);
+    const policyId = Number(newClaim.policyId);
+    const claimedAmount = Number(newClaim.claimedAmount);
+    if (!farmPlotId || !policyId || !(claimedAmount > 0)) {
+      throw new Error("A registered plot, an enrolled policy and a positive claim amount are required.");
+    }
+    if (!newClaim.damageReason || !newClaim.eventDate) {
+      throw new Error("Damage reason and event date are required.");
+    }
 
-    try {
-      const created = await submitNewClaim({
-        farm_plot_id: parseInt(newClaim.farmId || 1),
-        policy_id: parseInt(newClaim.policyId || 1),
-        claimed_amount: parseFloat(newClaim.claimedAmount || 100000),
-        damage_reason: newClaim.damageReason || "Crop foliage desiccation",
-        damage_event_date: newClaim.eventDate || new Date().toISOString().split("T")[0]
-      });
+    const created = await submitNewClaim({
+      farm_plot_id: farmPlotId,
+      policy_id: policyId,
+      claimed_amount: claimedAmount,
+      damage_reason: newClaim.damageReason,
+      damage_event_date: newClaim.eventDate
+    });
 
-      if (Array.isArray(newClaim.evidenceFiles) && newClaim.evidenceFiles.length > 0) {
-        for (const ev of newClaim.evidenceFiles) {
-          if (ev.rawFile) {
-            const fd = new FormData();
-            fd.append("file", ev.rawFile);
-            fd.append("evidence_type", ev.type || "Geotagged Photo");
-            fd.append("gps_coordinates", "15.3647° N, 75.1240° E");
-            try {
-              await uploadClaimEvidence(created.id, fd);
-            } catch (uploadErr) {
-              console.warn("Could not upload claim attachment:", uploadErr);
-            }
-          }
+    if (Array.isArray(newClaim.evidenceFiles)) {
+      for (const ev of newClaim.evidenceFiles) {
+        if (!ev.rawFile) continue;
+        const fd = new FormData();
+        fd.append("file", ev.rawFile);
+        fd.append("evidence_type", ev.type || "Field Evidence");
+        if (ev.gps) fd.append("gps_coordinates", ev.gps);
+        try {
+          await uploadClaimEvidence(created.id, fd);
+        } catch (uploadErr) {
+          console.warn("Could not upload claim attachment:", uploadErr);
         }
       }
-
-      const mapped = {
-        id: created.claim_number || `CLM-2026-${created.id}`,
-        backendId: created.id,
-        farmerName: user.name,
-        farmerId: created.farmer_id,
-        farmId: created.farm_plot_id,
-        farmName: newClaim.farmName || `Plot #${created.farm_plot_id}`,
-        crop: newClaim.crop || "Cotton",
-        policyId: created.policy_id,
-        claimedAmount: created.claimed_amount,
-        approvedAmount: created.approved_amount,
-        damageReason: created.damage_reason,
-        eventDate: created.damage_event_date,
-        submissionDate: created.created_at ? created.created_at.split("T")[0] : new Date().toISOString().split("T")[0],
-        status: created.status,
-        blockchainTx: created.blockchain_tx_hash,
-        aiAssessment: {
-          status: created.ai_condition_indicator ? "Completed" : "Assessment Pending",
-          conditionIndicator: created.ai_condition_indicator || "Analyzing in-situ sensor & satellite vegetation indices",
-          estimatedDamagePct: created.ai_loss_percentage || 0,
-          weatherCorrelationScore: created.weather_correlation_score || 0.0,
-          reviewRecommendation: created.status === "Approved" ? "Parametric Payout Advisory" : "Under Adjudication",
-          sensorAnomalyNoted: "Ground sensor telemetry anchored"
-        },
-        timeline: [
-          { step: "Claim Submitted", timestamp: new Date().toLocaleString(), actor: user.name, state: "Completed" }
-        ]
-      };
-
-      setClaims(prev => [mapped, ...prev]);
-      loadUserDataFromBackend();  // refresh ledger / notifications created by the submission
-      return mapped.id;
-    } catch (err) {
-      // Do not fabricate a claim number or blockchain hash when the backend rejects the claim
-      console.error("Backend error saving claim:", err);
-      throw err;
     }
+
+    const mapped = {
+      ...mapClaim(created),
+      farmerName: user.name,
+      crop: newClaim.crop || "",
+      farmName: newClaim.farmName || `Plot #${created.farm_plot_id}`
+    };
+
+    setClaims((prev) => [mapped, ...prev]);
+    loadUserDataFromBackend();
+    return mapped.id;
   };
 
-  // Update claim status: the backend state machine is the source of truth. Errors (illegal
-  // transition, missing role) are re-thrown so the UI never shows a transition that did not happen.
+  // The backend state machine is the source of truth; rejected transitions are re-thrown.
   const updateClaimStatus = async (claimId, newStatus, remarks, approvedAmount) => {
-    const claimObj = claims.find(c => c.id === claimId || c.backendId === claimId);
+    const claimObj = claims.find((c) => c.id === claimId || c.backendId === claimId);
     const targetId = claimObj?.backendId || claimId;
     const updated = await transitionClaim(targetId, newStatus, remarks, approvedAmount);
     const mapped = mapClaim(updated);
-    setClaims(prev => prev.map(c => (c.id === claimId || c.backendId === claimId) ? { ...c, ...mapped, crop: c.crop, farmName: c.farmName } : c));
+    setClaims((prev) => prev.map((c) =>
+      (c.id === claimId || c.backendId === claimId)
+        ? { ...c, ...mapped, crop: c.crop, farmName: c.farmName }
+        : c
+    ));
     loadUserDataFromBackend();
     return mapped;
   };
 
   const updateClaimAIAssessment = (claimId, assessmentData) => {
-    setClaims(prev => prev.map(c => {
-      if (c.id === claimId || c.backendId === claimId) {
-        return {
-          ...c,
-          aiAssessment: {
-            status: "Completed",
-            conditionIndicator: assessmentData.damage_category,
-            estimatedDamagePct: assessmentData.estimated_loss_percentage,
-            weatherCorrelationScore: assessmentData.weather_correlation_score,
-            reviewRecommendation: assessmentData.anomaly_detected 
-              ? "Flagged for Manual Surveyor Review (Anomaly Flagged)" 
-              : `Parametric Payout Advisory (${assessmentData.recommended_payout_percentage}%)`,
-            sensorAnomalyNoted: assessmentData.anomaly_detected ? assessmentData.inconsistency_reasons?.join("; ") : "Physical Telemetry Verified",
-            severity: assessmentData.severity_level,
-            advisoryRationale: assessmentData.advisory_rationale
-          }
-        };
-      }
-      return c;
+    setClaims((prev) => prev.map((c) => {
+      if (c.id !== claimId && c.backendId !== claimId) return c;
+      return {
+        ...c,
+        aiAssessment: {
+          status: "Completed",
+          conditionIndicator: assessmentData.damage_category,
+          estimatedDamagePct: assessmentData.estimated_loss_percentage,
+          weatherCorrelationScore: assessmentData.weather_correlation_score,
+          reviewRecommendation: assessmentData.anomaly_detected
+            ? "Flagged for Manual Surveyor Review"
+            : `Parametric payout advisory (${assessmentData.recommended_payout_percentage}%)`,
+          sensorAnomalyNoted: assessmentData.anomaly_detected
+            ? (assessmentData.inconsistency_reasons || []).join("; ")
+            : assessmentData.advisory_rationale,
+          severity: assessmentData.severity_level
+        }
+      };
     }));
   };
 
@@ -485,7 +467,9 @@ export function AppProvider({ children }) {
         farms,
         addFarm,
         crops,
+        setCrops,
         policies,
+        setPolicies,
         enrollments,
         refreshEnrollments: loadUserDataFromBackend,
         refreshAll: loadUserDataFromBackend,
@@ -499,16 +483,10 @@ export function AppProvider({ children }) {
         auditLogs,
         isOnline,
         backendConnected,
-        demoMode,
-        setDemoMode,
         telemetrySeries
       }}
     >
       {children}
     </AppContext.Provider>
   );
-}
-
-export function useApp() {
-  return useContext(AppContext);
 }

@@ -18,10 +18,10 @@ services:
         value: 3.11.9
       - key: PYTHONPATH
         value: .
-      # "demo" keeps the README demo accounts so the system can be presented end to end.
-      # Switch to "production" (and create staff users via POST /admin/users) for real use.
+      # Production refuses insecure secrets and requires an IoT ingestion key.
+      # No demo data is seeded in any environment; only one bootstrap admin is created.
       - key: ENVIRONMENT
-        value: demo
+        value: production
       - key: DEBUG
         value: "false"
       - key: SECRET_KEY
@@ -30,8 +30,6 @@ services:
         sync: false            # paste the Neon *pooled* connection string in the dashboard
       - key: ALLOW_SQLITE_FALLBACK
         value: "false"
-      - key: SEED_DEMO_USERS
-        value: "true"
       - key: CORS_ORIGINS
         value: https://crop-insurance-claim.vercel.app
       - key: CORS_ORIGIN_REGEX
@@ -39,7 +37,7 @@ services:
       - key: IOT_INGEST_API_KEY
         generateValue: true
       - key: IOT_AUTO_PROVISION_DEVICES
-        value: "true"
+        value: "false"
       # Render's free disk is ephemeral: evidence photos survive until the next deploy/restart.
       - key: UPLOAD_DIR
         value: /tmp/agriclaim-uploads

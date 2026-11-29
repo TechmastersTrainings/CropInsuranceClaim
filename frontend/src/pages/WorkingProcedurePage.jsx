@@ -9,18 +9,9 @@ import {
   Shield,
   Activity,
   Layers,
-  Calculator,
-  ArrowRight,
-  Sprout,
-  HelpCircle,
-  FileCheck2,
-  Lock,
-  Clock
+  Sprout
 } from "lucide-react";
-import { useApp } from "../context/AppContext";
-
 export function WorkingProcedurePage() {
-  const { currentRole, switchRole } = useApp();
   const [activeTab, setActiveTab] = useState("farmer");
 
   return (

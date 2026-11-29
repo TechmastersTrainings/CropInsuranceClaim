@@ -1,16 +1,19 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Bell, CheckCheck, AlertTriangle, CheckCircle2, Info } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { useApp } from "../context/useApp";
 import { markNotificationRead } from "../services/api";
 
 export function NotificationsPage() {
   const { notifications } = useApp();
-  const [list, setList] = useState(notifications);
-  useEffect(() => setList(notifications), [notifications]);
+  // Local optimistic overrides; the authoritative list stays in AppContext.
+  const [readOverrides, setReadOverrides] = useState({});
+  const list = notifications.map(n => (readOverrides[n.id] ? { ...n, read: true } : n));
 
   const markAllAsRead = async () => {
     await Promise.allSettled(list.filter(n => !n.read).map(n => markNotificationRead(n.id)));
-    setList(list.map(n => ({ ...n, read: true })));
+    const next = { ...readOverrides };
+    list.forEach(n => { next[n.id] = true; });
+    setReadOverrides(next);
   };
 
   return (
