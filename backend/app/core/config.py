@@ -41,11 +41,11 @@ class Settings(BaseSettings):
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "http://localhost:3000",
-        "http://127.0.0.1:3000"
+        "http://127.0.0.1:3000",
+        "https://crop-insurance-claim.vercel.app"
     ]
-    # Optional regex for origins that cannot be listed up front (e.g. Vercel preview deployments:
-    # ^https://agriclaim-shield(-[a-z0-9-]+)?\.vercel\.app$ )
-    CORS_ORIGIN_REGEX: str = ""
+    # Optional regex for origins that cannot be listed up front (e.g. Vercel preview deployments)
+    CORS_ORIGIN_REGEX: str = r"^https://.*\.vercel\.app$"
 
     # Upload storage
     UPLOAD_DIR: str = "./backend/uploads"

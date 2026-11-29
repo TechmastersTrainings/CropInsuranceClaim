@@ -64,9 +64,9 @@ const VOICE_STEPS = [
     type: "text",
     titles: { en: "Your Full Name", hi: "आपका पूरा नाम", kn: "ನಿಮ್ಮ ಪೂರ್ಣ ಹೆಸರು" },
     prompts: {
-      en: "Step 1. Tap the green microphone button and speak your full name clearly.",
-      hi: "चरण 1। हरे माइक्रोफोन बटन को दबाएं और अपना पूरा नाम बोलें।",
-      kn: "ಹಂತ 1. ಹಸಿರು ಮೈಕ್ರೋಫೋನ್ ಬಟನ್ ಒತ್ತಿ ಮತ್ತು ನಿಮ್ಮ ಪೂರ್ಣ ಹೆಸರನ್ನು ಸ್ಪಷ್ಟವಾಗಿ ಹೇಳಿ.",
+      en: "Step 1. Tap the microphone button to unmute and speak your full name clearly.",
+      hi: "चरण 1। माइक्रोफोन बटन को दबाकर अनम्यूट करें और अपना पूरा नाम स्पष्ट बोलें।",
+      kn: "ಹಂತ 1. ಮೈಕ್ರೋಫೋನ್ ಬಟನ್ ಒತ್ತಿ ಅನ್‌ಮ್ಯೂಟ್ ಮಾಡಿ ಮತ್ತು ನಿಮ್ಮ ಪೂರ್ಣ ಹೆಸರನ್ನು ಸ್ಪಷ್ಟವಾಗಿ ಹೇಳಿ.",
     },
     placeholders: { en: "e.g. Ramesh Patil", hi: "जैसे रमेश पाटिल", kn: "ಉದಾ. ರಮೇಶ್ ಪಾಟೀಲ್" },
   },
@@ -834,7 +834,7 @@ export function VoiceRegistrationWizard({ onComplete, onCancel, isSubmitting }) 
             height: 96,
             borderRadius: "50%",
             border: "4px solid #fff",
-            background: isListening ? "var(--color-danger)" : "var(--color-primary)",
+            background: isListening ? "var(--color-primary)" : "var(--color-danger)",
             color: "#fff",
             display: "inline-flex",
             flexDirection: "column",
@@ -843,13 +843,14 @@ export function VoiceRegistrationWizard({ onComplete, onCancel, isSubmitting }) 
             gap: 4,
             cursor: sttSupported ? "pointer" : "not-allowed",
             boxShadow: isListening
-              ? "0 0 0 8px rgba(198, 40, 40, 0.22)"
-              : "0 6px 18px rgba(27, 94, 32, 0.28)",
+              ? "0 0 0 8px rgba(27, 94, 32, 0.28)"
+              : "0 6px 18px rgba(198, 40, 40, 0.28)",
             transition: "all 0.2s ease",
             opacity: sttSupported ? 1 : 0.5,
           }}
+          aria-label={isListening ? "Microphone is live and listening. Tap to mute." : "Microphone is muted. Tap to unmute and speak."}
         >
-          {isListening ? <MicOff size={32} /> : <Mic size={32} />}
+          {isListening ? <Mic size={32} /> : <MicOff size={32} />}
           <span style={{ fontSize: "0.7rem", fontWeight: 700 }}>
             {isListening ? t("voice_stop_mic") : t("voice_tap_mic")}
           </span>
@@ -858,7 +859,7 @@ export function VoiceRegistrationWizard({ onComplete, onCancel, isSubmitting }) 
         {/* Live Microphone Audio Meter */}
         {isListening && (
           <div style={{ maxWidth: 260, margin: "12px auto 0" }}>
-            <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--color-danger)", marginBottom: 4 }}>
+            <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--color-primary)", marginBottom: 4 }}>
               {t("voice_mic_level")}
             </div>
             <div style={{ height: 8, background: "rgba(255,255,255,0.8)", borderRadius: "var(--radius-pill)", overflow: "hidden", border: "1px solid var(--border-dark)" }}>
@@ -872,7 +873,7 @@ export function VoiceRegistrationWizard({ onComplete, onCancel, isSubmitting }) 
           </div>
         )}
 
-        <div style={{ marginTop: 10, fontSize: "0.82rem", fontWeight: 600, color: isListening ? "var(--color-danger)" : "var(--color-primary)" }}>
+        <div style={{ marginTop: 10, fontSize: "0.82rem", fontWeight: 600, color: isListening ? "var(--color-primary)" : "var(--color-danger)" }}>
           {isListening
             ? t("voice_listening")
             : isSpeaking
