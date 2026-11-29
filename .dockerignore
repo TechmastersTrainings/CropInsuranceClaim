@@ -1,0 +1,13 @@
+.git
+.github
+docs
+frontend
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/*.pyd
+**/.pytest_cache
+venv
+.env
+*.db
+*.sqlite3
