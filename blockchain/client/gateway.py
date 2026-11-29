@@ -305,6 +305,17 @@ class FabricLedgerGateway:
         if self.blocks[0].block_number != 0 or self.blocks[0].previous_hash != "0x" + "0" * 64:
             return False, "Genesis block corrupted"
 
+        # Every block (including genesis and the tip) must re-derive its own data and header hashes.
+        # Without this, tampering with the most recent block - or rewriting a block's transactions
+        # together with its stored data_hash - would go unnoticed.
+        for block in self.blocks:
+            expected_data_hash = compute_sha256(json.dumps(block.transactions, sort_keys=True))
+            if block.data_hash != expected_data_hash:
+                return False, f"Data tampering detected inside block #{block.block_number}"
+            header_raw = f"{block.block_number}:{block.previous_hash}:{block.data_hash}:{block.timestamp}"
+            if block.block_hash != f"0x{compute_sha256(header_raw)}":
+                return False, f"Header hash mismatch (tampering detected) at block #{block.block_number}"
+
         for i in range(1, len(self.blocks)):
             current = self.blocks[i]
             prev = self.blocks[i - 1]

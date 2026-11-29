@@ -39,8 +39,9 @@ def test_section_25_ai_information_confidentiality(client, farmer_token):
         assert key not in claim_data
 
 
-def test_blockchain_block_explorer_endpoint(client):
-    response = client.get("/api/v1/blockchain/blocks")
+def test_blockchain_block_explorer_endpoint(client, auditor_token):
+    assert client.get("/api/v1/blockchain/blocks").status_code == status.HTTP_401_UNAUTHORIZED
+    response = client.get("/api/v1/blockchain/blocks", headers={"Authorization": f"Bearer {auditor_token}"})
     assert response.status_code == status.HTTP_200_OK
     blocks = response.json()
     assert len(blocks) >= 2

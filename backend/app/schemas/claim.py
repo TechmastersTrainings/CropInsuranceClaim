@@ -1,20 +1,22 @@
 from typing import Optional, List
 from datetime import datetime
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from backend.app.models.claim import ClaimStatus
 
 
 class ClaimCreate(BaseModel):
     farm_plot_id: int
     policy_id: int
-    claimed_amount: float
-    damage_reason: str
-    damage_event_date: str
+    claimed_amount: float = Field(gt=0, le=100_000_000)
+    damage_reason: str = Field(min_length=3, max_length=2000)
+    damage_event_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}")
 
 
 class ClaimTransitionRequest(BaseModel):
     new_status: ClaimStatus
     remarks: Optional[str] = "Status transition processed by authorized actor."
+    # Optional officer override on approval; defaults to the PMFBY parametric formula
+    approved_amount: Optional[float] = Field(default=None, ge=0)
 
 
 class EvidenceResponse(BaseModel):
@@ -42,6 +44,10 @@ class TransitionResponse(BaseModel):
         from_attributes = True
 
 
+class TransitionDetail(TransitionResponse):
+    blockchain_block: Optional[int] = None
+
+
 class ClaimResponse(BaseModel):
     id: int
     claim_number: str
@@ -60,7 +66,7 @@ class ClaimResponse(BaseModel):
     officer_remarks: Optional[str] = None
     created_at: datetime
     evidence_items: List[EvidenceResponse] = []
-    transitions: List[TransitionResponse] = []
+    transitions: List[TransitionDetail] = []
 
     class Config:
         from_attributes = True

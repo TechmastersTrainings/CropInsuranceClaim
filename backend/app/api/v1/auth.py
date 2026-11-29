@@ -2,6 +2,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
+from backend.app.core.config import settings
 from backend.app.core.security import verify_password, get_password_hash, create_access_token
 from backend.app.db.session import get_db
 from backend.app.models.user import User, UserRole
@@ -46,7 +47,21 @@ def _find_user_by_identifier(db: Session, identifier: str) -> Optional[User]:
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 def register(user_in: UserRegister, db: Session = Depends(get_db)):
-    """Registers a new platform user by email or mobile phone (including voice registration)."""
+    """Registers a new platform user by email or mobile phone (including voice registration).
+
+    Public self-registration creates FARMER accounts only; insurer, admin and auditor accounts
+    are provisioned by an administrator via POST /admin/users.
+    """
+    if user_in.role != UserRole.FARMER and not settings.ALLOW_PRIVILEGED_SELF_REGISTRATION:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                f"Self-registration as {user_in.role.value} is not permitted. "
+                "Institutional accounts are provisioned by a system administrator."
+            ),
+        )
+    if len(user_in.password) < 6:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Password must be at least 6 characters.")
     phone_digits = normalize_phone_digits(user_in.phone)
     resolved_email = (
         str(user_in.email)

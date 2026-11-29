@@ -152,13 +152,15 @@ export function AuthPage() {
         agency: auditorAgency
       };
 
-      loginUserSession(loggedUser, activeRole);
+      // The role comes from the server-issued account, not from the portal tab that was selected
+      const serverRole = (loggedUser.role || activeRole).toUpperCase();
+      loginUserSession(loggedUser, serverRole);
       setSuccessMessage(`Authentication successful! Welcome, ${loggedUser.name}.`);
 
       setTimeout(() => {
-        if (activeRole === "FARMER") navigate("/farmer-dashboard");
-        else if (activeRole === "INSURER") navigate("/claim-reviews");
-        else if (activeRole === "ADMIN") navigate("/admin-dashboard");
+        if (serverRole === "FARMER") navigate("/farmer-dashboard");
+        else if (serverRole === "INSURER") navigate("/claim-reviews");
+        else if (serverRole === "ADMIN") navigate("/admin-dashboard");
         else navigate("/blockchain");
       }, 700);
     } catch (err) {
@@ -182,10 +184,15 @@ export function AuthPage() {
       return;
     }
 
+    if (activeRole !== "FARMER") {
+      setErrorMessage("Insurer, administrator and auditor accounts are provisioned by a system administrator. Please sign in with the credentials you were issued.");
+      return;
+    }
+
     setLoading(true);
 
     try {
-      // 1. Register directly in MySQL
+      // 1. Register in the backend database
       const regPayload = {
         email: email,
         password: password,

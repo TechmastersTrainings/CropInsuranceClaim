@@ -1,18 +1,18 @@
 from typing import Optional
 from datetime import datetime
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class FarmCreate(BaseModel):
-    name: str
-    survey_number: str
-    area_acres: float
+    name: str = Field(min_length=1, max_length=200)
+    survey_number: str = Field(min_length=1, max_length=100)
+    area_acres: float = Field(gt=0, le=10_000)
     village: str
     taluk: Optional[str] = None
     district: Optional[str] = None
     state: Optional[str] = None
-    latitude: Optional[float] = None
-    longitude: Optional[float] = None
+    latitude: Optional[float] = Field(default=None, ge=-90, le=90)
+    longitude: Optional[float] = Field(default=None, ge=-180, le=180)
     soil_type: Optional[str] = None
     irrigation_type: Optional[str] = None
     active_crop_name: Optional[str] = None

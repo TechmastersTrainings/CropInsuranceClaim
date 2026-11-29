@@ -30,21 +30,14 @@ def create_farm(
     db: Session = Depends(get_db)
 ):
     """Registers a new farm plot linked to the authenticated farmer."""
-    new_farm = FarmPlot(
-        farmer_id=current_user.id,
-        name=farm_in.name,
-        survey_number=farm_in.survey_number,
-        area_acres=farm_in.area_acres,
-        village=farm_in.village,
-        taluk=farm_in.taluk,
-        district=farm_in.district,
-        state=farm_in.state,
-        latitude=farm_in.latitude,
-        longitude=farm_in.longitude,
-        soil_type=farm_in.soil_type,
-        irrigation_type=farm_in.irrigation_type,
-        active_crop_name=farm_in.active_crop_name
-    )
+    # Empty / missing optional fields fall back to the column defaults instead of NULL,
+    # so downstream relationship views (which require district/state/crop) never break.
+    required = {"name", "survey_number", "area_acres", "village"}
+    values = {
+        k: v for k, v in farm_in.model_dump().items()
+        if k in required or (v is not None and not (isinstance(v, str) and not v.strip()))
+    }
+    new_farm = FarmPlot(farmer_id=current_user.id, **values)
     db.add(new_farm)
     db.commit()
     db.refresh(new_farm)

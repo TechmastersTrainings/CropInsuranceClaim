@@ -8,7 +8,8 @@ from sqlalchemy import text
 from backend.app.core.config import settings
 from backend.app.db.base import Base
 from backend.app.db.session import engine, get_db, SessionLocal
-from backend.app.db.seed_data import seed_database
+from backend.app.db.seed_data import seed_database, seed_demo_users
+import backend.app.models  # noqa: F401  (registers every ORM table on Base.metadata)
 from backend.app.api.v1.router import api_router
 
 
@@ -24,6 +25,8 @@ async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         seed_database(db)
+        if settings.SEED_DEMO_USERS:
+            seed_demo_users(db)
     finally:
         db.close()
         
@@ -45,10 +48,11 @@ app = FastAPI(
 )
 
 # CORS configuration
-if settings.CORS_ORIGINS:
+if settings.CORS_ORIGINS or settings.CORS_ORIGIN_REGEX:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS,
+        allow_origin_regex=settings.CORS_ORIGIN_REGEX or None,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -77,12 +81,14 @@ def health_check(db: Session = Depends(get_db)):
     try:
         db.execute(text("SELECT 1"))
     except Exception as e:
-        db_status = f"unhealthy: {str(e)}"
+        # Do not leak connection strings or driver internals to unauthenticated callers
+        db_status = f"unhealthy: {e.__class__.__name__}"
 
     return {
         "status": "healthy" if db_status == "connected" else "degraded",
         "database": db_status,
         "version": settings.VERSION,
         "environment": settings.ENVIRONMENT,
+        "database_backend": engine.dialect.name,
         "blockchain_channel": settings.FABRIC_CHANNEL_NAME
     }

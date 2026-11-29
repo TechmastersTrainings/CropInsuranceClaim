@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List
 
 
@@ -217,7 +217,7 @@ def compute_cycle_day(
         ref_dt = (
             datetime.strptime(event_date_str[:10], "%Y-%m-%d").date()
             if event_date_str
-            else datetime.utcnow().date()
+            else datetime.now(timezone.utc).date()
         )
         return max(0, (ref_dt - sowing_dt).days)
     except ValueError:
@@ -422,6 +422,10 @@ def evaluate_parametric_payout(
     Formula:
     Payout = Sum_Insured * min(1.0, max(0.0, (Loss% - Deductible%) / (100% - Deductible%)))
     """
+    sum_insured = max(0.0, float(sum_insured or 0.0))
+    loss_percentage = min(100.0, max(0.0, float(loss_percentage or 0.0)))
+    deductible_pct = min(99.0, max(0.0, float(deductible_pct or 0.0)))  # avoids division by zero at 100%
+
     if loss_percentage <= deductible_pct:
         payout_pct = 0.0
         payout_amount = 0.0

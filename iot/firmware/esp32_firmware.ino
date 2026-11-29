@@ -18,6 +18,7 @@
 #include <FS.h>
 #include <SPIFFS.h>
 #include <DHT.h>
+#include <Preferences.h>
 
 // --- Configuration Constants ---
 const char* WIFI_SSID = "AGRISHIELD_FARM_AP";
@@ -25,6 +26,10 @@ const char* WIFI_PASS = "AgriIoT@2026";
 const char* INGESTION_ENDPOINT = "http://192.168.1.100:8000/api/v1/telemetry/ingest";
 const char* DEVICE_IDENTIFIER = "ESP-DEV-001";
 const int FARM_PLOT_ID = 1;
+// Must match IOT_INGEST_API_KEY on the backend when that setting is enabled (empty = not sent)
+const char* DEVICE_INGEST_KEY = "";
+const uint64_t SLEEP_SECONDS = 900;
+const int BATTERY_ADC_PIN = 35;  // via 1:2 divider
 
 // --- Sensor Pin Allocations ---
 #define DHTPIN 4
@@ -40,7 +45,10 @@ const int ADC_WATER_VALUE = 1400;
 // --- Global Variables ---
 DHT dht(DHTPIN, DHTTYPE);
 volatile unsigned int rainPulseCount = 0;
-RTC_DATA_ATTR uint32_t bootSequenceNumber = 1;
+// Anti-replay counter. Persisted in NVS flash (not only RTC RAM) so a brown-out or battery swap
+// does not reset it: the backend rejects any sequence number <= the last one it accepted.
+Preferences prefs;
+uint32_t bootSequenceNumber = 1;
 
 // Hardware Interrupt for Rain Gauge Bucket Tip (0.2mm per tip)
 void IRAM_ATTR onRainGaugeTip() {
@@ -83,6 +91,23 @@ void bufferFrameOffline(const String& payload) {
     }
 }
 
+// Network errors (<= 0) and server errors (5xx) are worth retrying; 4xx never will succeed
+bool isTransientFailure(int httpCode) {
+    return httpCode <= 0 || httpCode >= 500;
+}
+
+int postFrame(const String& payload) {
+    HTTPClient http;
+    http.begin(INGESTION_ENDPOINT);
+    http.addHeader("Content-Type", "application/json");
+    if (strlen(DEVICE_INGEST_KEY) > 0) {
+        http.addHeader("X-Device-Key", DEVICE_INGEST_KEY);
+    }
+    int code = http.POST(payload);
+    http.end();
+    return code;
+}
+
 // Transmit buffered offline frames once WiFi reconnects
 void flushOfflineBuffer() {
     if (!SPIFFS.exists("/offline_buffer.log")) return;
@@ -90,23 +115,31 @@ void flushOfflineBuffer() {
     if (!file) return;
 
     Serial.println("[SPIFFS] Replay flush initiated...");
-    HTTPClient http;
-    http.begin(INGESTION_ENDPOINT);
-    http.addHeader("Content-Type", "application/json");
+    String pending = "";  // frames that hit a transient failure and must be retried later
 
     while (file.available()) {
         String line = file.readStringUntil('\n');
         line.trim();
-        if (line.length() > 0) {
-            int code = http.POST(line);
-            if (code == 201) {
-                Serial.println("[SPIFFS] Flushed buffered frame successfully.");
-            }
+        if (line.length() == 0) continue;
+        int code = postFrame(line);
+        if (code == 201) {
+            Serial.println("[SPIFFS] Flushed buffered frame successfully.");
+        } else if (isTransientFailure(code)) {
+            pending += line + "\n";
+        } else {
+            // 4xx: permanently rejected (bad CRC, replay already accepted, unknown plot) - drop it
+            Serial.printf("[SPIFFS] Dropping frame rejected by server (HTTP %d)\n", code);
         }
     }
     file.close();
-    http.end();
     SPIFFS.remove("/offline_buffer.log");
+    if (pending.length() > 0) {
+        File out = SPIFFS.open("/offline_buffer.log", FILE_WRITE);
+        if (out) {
+            out.print(pending);
+            out.close();
+        }
+    }
 }
 
 void setup() {
@@ -124,6 +157,9 @@ void setup() {
         Serial.println("[WARN] SPIFFS mount failed.");
     }
 
+    prefs.begin("agrishield", false);
+    bootSequenceNumber = prefs.getUInt("seq", 1);
+
     // Sample Sensors
     float temperature = dht.readTemperature();
     float humidity = dht.readHumidity();
@@ -134,6 +170,13 @@ void setup() {
     // Sensor sanity checks
     if (isnan(temperature)) temperature = 28.5;
     if (isnan(humidity)) humidity = 60.0;
+
+    // Round to 2 decimals FIRST so the CRC covers exactly the values that are transmitted
+    temperature = roundf(temperature * 100.0f) / 100.0f;
+    humidity = roundf(humidity * 100.0f) / 100.0f;
+    moisture = roundf(moisture * 100.0f) / 100.0f;
+    rainfall_mm = roundf(rainfall_mm * 100.0f) / 100.0f;
+    uint32_t batteryMv = (uint32_t)(analogReadMilliVolts(BATTERY_ADC_PIN) * 2);
 
     // Build raw validation token for CRC32
     char rawToken[128];
@@ -147,11 +190,13 @@ void setup() {
     StaticJsonDocument<384> doc;
     doc["device_identifier"] = DEVICE_IDENTIFIER;
     doc["farm_plot_id"] = FARM_PLOT_ID;
-    doc["temperature"] = round(temperature * 100.0) / 100.0;
-    doc["moisture"] = round(moisture * 100.0) / 100.0;
-    doc["humidity"] = round(humidity * 100.0) / 100.0;
-    doc["rainfall"] = round(rainfall_mm * 100.0) / 100.0;
+    doc["temperature"] = serialized(String(temperature, 2));
+    doc["moisture"] = serialized(String(moisture, 2));
+    doc["humidity"] = serialized(String(humidity, 2));
+    doc["rainfall"] = serialized(String(rainfall_mm, 2));
     doc["crc_checksum"] = crcHex;
+    doc["sequence_number"] = bootSequenceNumber;  // covered by the CRC; required by the backend
+    doc["battery_millivolts"] = batteryMv;
 
     String jsonString;
     serializeJson(doc, jsonString);
@@ -170,27 +215,28 @@ void setup() {
         // Flush any pending offline buffer first
         flushOfflineBuffer();
 
-        HTTPClient http;
-        http.begin(INGESTION_ENDPOINT);
-        http.addHeader("Content-Type", "application/json");
-        int httpCode = http.POST(jsonString);
+        int httpCode = postFrame(jsonString);
 
         if (httpCode == 201) {
             Serial.printf("[HTTP] Ingestion verified. Status: %d\n", httpCode);
-        } else {
-            Serial.printf("[HTTP ERROR] Failed with status: %d. Buffering offline...\n", httpCode);
+        } else if (isTransientFailure(httpCode)) {
+            Serial.printf("[HTTP ERROR] Transient failure (%d). Buffering offline...\n", httpCode);
             bufferFrameOffline(jsonString);
+        } else {
+            Serial.printf("[HTTP ERROR] Frame rejected by server (%d); not buffered.\n", httpCode);
         }
-        http.end();
     } else {
         Serial.println("[WiFi] Network unreachable. Buffering frame into local flash storage...");
         bufferFrameOffline(jsonString);
     }
 
     bootSequenceNumber++;
-    Serial.println("[ESP32] Telemetry cycle complete. Entering deep sleep for 900 seconds...");
-    // esp_sleep_enable_timer_wakeup(900 * 1000000ULL);
-    // esp_deep_sleep_start();
+    prefs.putUInt("seq", bootSequenceNumber);
+    prefs.end();
+    Serial.printf("[ESP32] Telemetry cycle complete. Entering deep sleep for %llu seconds...\n", SLEEP_SECONDS);
+    // Without deep sleep the probe would report once per power-up and then idle in loop()
+    esp_sleep_enable_timer_wakeup(SLEEP_SECONDS * 1000000ULL);
+    esp_deep_sleep_start();
 }
 
 void loop() {

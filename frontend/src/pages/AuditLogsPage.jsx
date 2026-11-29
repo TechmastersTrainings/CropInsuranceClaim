@@ -7,9 +7,9 @@ export function AuditLogsPage() {
   const [searchTerm, setSearchTerm] = useState("");
 
   const filtered = auditLogs.filter(log =>
-    log.actor.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    log.action.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    log.target.toLowerCase().includes(searchTerm.toLowerCase())
+    (log.actor || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (log.action || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (log.target || "").toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   const handleExportCSV = () => {

@@ -1,27 +1,30 @@
 import os
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from backend.app.db.base import Base
-from backend.app.db.session import get_db
-from backend.app.main import app
-from backend.app.core.security import get_password_hash, create_access_token
-from backend.app.models.user import User, UserRole
-from backend.app.db.seed_data import seed_database
 
-# Use a test SQLite database
-TEST_DB_PATH = "./backend/test_app.db"
+# Point the application itself (not just the get_db override) at an isolated SQLite file.
+# The FastAPI lifespan hook runs create_all/seed against settings.DATABASE_URL, so this must
+# be set before any backend module is imported.
+TEST_DB_PATH = os.path.abspath("./backend/test_app.db")
 if os.path.exists(TEST_DB_PATH):
     try:
         os.remove(TEST_DB_PATH)
     except Exception:
         pass
+os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_PATH}"
+os.environ["SQLITE_FALLBACK_URL"] = f"sqlite:///{TEST_DB_PATH}"
+os.environ["SEED_DEMO_USERS"] = "false"
+os.environ["ENVIRONMENT"] = "test"
+os.environ.setdefault("UPLOAD_DIR", os.path.abspath("./backend/test_uploads"))
 
-engine_test = create_engine(
-    f"sqlite:///{TEST_DB_PATH}",
-    connect_args={"check_same_thread": False}
-)
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
+from backend.app.db.base import Base
+from backend.app.db.session import get_db, engine as engine_test
+from backend.app.main import app
+from backend.app.core.security import get_password_hash, create_access_token
+from backend.app.models.user import User, UserRole
+from backend.app.db.seed_data import seed_database
+
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine_test)
 
 
@@ -78,7 +81,16 @@ def seed_test_fixtures(db):
         district="Audit Cell",
         state="National Oversight"
     )
-    db.add_all([farmer, insurer, admin, auditor])
+    other_farmer = User(
+        email="other.farmer@agrishield.org",
+        full_name="Other Farmer",
+        hashed_password=get_password_hash("other123"),
+        role=UserRole.FARMER,
+        phone="+91 90000 00001",
+        district="Hassan",
+        state="Karnataka"
+    )
+    db.add_all([farmer, insurer, admin, auditor, other_farmer])
     db.flush()
 
     # Test Farm Plots
@@ -116,6 +128,16 @@ def seed_test_fixtures(db):
     db.flush()
 
     pol1 = db.query(InsurancePolicy).first()
+
+    # Active coverage for both plots under policy 1 (claims require an enrollment)
+    db.add_all([
+        PolicyEnrollment(farmer_id=farmer.id, farm_plot_id=plot1.id, policy_id=pol1.id,
+                         premium_paid=round(plot1.area_acres * pol1.premium_per_acre, 2),
+                         coverage_amount=round(plot1.area_acres * pol1.coverage_per_acre, 2), status="ACTIVE"),
+        PolicyEnrollment(farmer_id=farmer.id, farm_plot_id=plot2.id, policy_id=pol1.id,
+                         premium_paid=round(plot2.area_acres * pol1.premium_per_acre, 2),
+                         coverage_amount=round(plot2.area_acres * pol1.coverage_per_acre, 2), status="ACTIVE"),
+    ])
 
     # Test Claims
     clm1 = Claim(
@@ -215,6 +237,9 @@ def setup_test_db():
     db.close()
     yield
     Base.metadata.drop_all(bind=engine_test)
+    engine_test.dispose()  # release the SQLite file handle (required on Windows)
+    import shutil
+    shutil.rmtree(os.environ["UPLOAD_DIR"], ignore_errors=True)
     if os.path.exists(TEST_DB_PATH):
         try:
             os.remove(TEST_DB_PATH)
@@ -247,7 +272,7 @@ def client(db_session):
 
 @pytest.fixture
 def farmer_token(db_session):
-    farmer = db_session.query(User).filter(User.role == UserRole.FARMER).first()
+    farmer = db_session.query(User).filter(User.email == "patil.farmer@agrishield.org").first()
     return create_access_token(subject=farmer.id, role=farmer.role.value)
 
 
@@ -267,3 +292,9 @@ def admin_token(db_session):
 def auditor_token(db_session):
     auditor = db_session.query(User).filter(User.role == UserRole.AUDITOR).first()
     return create_access_token(subject=auditor.id, role=auditor.role.value)
+
+
+@pytest.fixture
+def other_farmer_token(db_session):
+    other = db_session.query(User).filter(User.email == "other.farmer@agrishield.org").first()
+    return create_access_token(subject=other.id, role=other.role.value)

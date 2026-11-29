@@ -1,3 +1,4 @@
+import re
 import pytest
 from fastapi import status
 
@@ -14,7 +15,7 @@ def test_submit_claim_workflow(client, farmer_token):
     response = client.post("/api/v1/claims", json=payload, headers=headers)
     assert response.status_code == status.HTTP_201_CREATED
     data = response.json()
-    assert data["claim_number"].startswith("CLM-2026-")
+    assert re.fullmatch(r"CLM-\d{4}-[0-9A-F]{6}", data["claim_number"])
     assert data["status"] == "Submitted"
     assert data["claimed_amount"] == 125000.0
     assert data["blockchain_tx_hash"].startswith("0x")

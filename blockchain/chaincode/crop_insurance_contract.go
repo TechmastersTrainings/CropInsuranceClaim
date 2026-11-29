@@ -8,6 +8,32 @@ import (
 	"github.com/hyperledger/fabric-contract-api-go/contractapi"
 )
 
+// MSP identities allowed to adjudicate claims (insurer org) and to close / audit (regulator org).
+const (
+	InsurerMSP   = "Org1MSP"
+	RegulatorMSP = "Org2MSP"
+)
+
+// allowedTransitions mirrors backend/app/core/state_machine.py so the ledger enforces the same
+// lifecycle graph as the API. Every settlement path passes through "Approved".
+var allowedTransitions = map[string][]string{
+	"Draft":                         {"Submitted"},
+	"Submitted":                     {"Evidence Validation", "Evidence Verification", "Assessment Pending", "Under Review", "Approved", "Rejected"},
+	"Evidence Validation":           {"Assessment Pending", "Under Review", "Field Survey Assigned", "Additional Evidence Requested", "Approved", "Rejected"},
+	"Evidence Verification":         {"Assessment Pending", "Under Review", "Field Survey Assigned", "Additional Evidence Requested", "Approved", "Rejected"},
+	"Assessment Pending":            {"Under Review", "Field Survey Assigned", "Additional Evidence Requested", "Approved", "Rejected"},
+	"Under Review":                  {"Approved", "Rejected", "Additional Evidence Requested", "Field Survey Assigned"},
+	"Additional Evidence Requested": {"Evidence Validation", "Evidence Verification", "Under Review", "Rejected"},
+	"Field Survey Assigned":         {"Survey Completed", "Rejected"},
+	"Survey Completed":              {"Approved", "Rejected", "Under Review"},
+	"Approved":                      {"Settlement Pending", "Settlement In Progress", "Closed"},
+	"Rejected":                      {"Closed", "Under Review"},
+	"Settlement Pending":            {"Settled", "Rejected"},
+	"Settlement In Progress":        {"Settled", "Rejected"},
+	"Settled":                       {"Closed"},
+	"Closed":                        {},
+}
+
 // SmartContract defines the Hyperledger Fabric chaincode for Crop Insurance
 type SmartContract struct {
 	contractapi.Contract
@@ -27,33 +53,34 @@ type PolicyAsset struct {
 
 // ClaimAsset represents a parametric crop claim state on ledger
 type ClaimAsset struct {
-	ID                  string   `json:"id"`
-	ClaimNumber         string   `json:"claim_number"`
-	PolicyID            string   `json:"policy_id"`
-	FarmerID            string   `json:"farmer_id"`
-	ClaimedAmount       float64  `json:"claimed_amount"`
-	ApprovedAmount      float64  `json:"approved_amount"`
-	DamageReason        string   `json:"damage_reason"`
-	DamageEventDate     string   `json:"damage_event_date"`
-	Status              string   `json:"status"` // Submitted, Under Review, Approved, Settled, Rejected
-	EvidenceHashes      []string `json:"evidence_hashes"`
-	AIAssessmentHash    string   `json:"ai_assessment_hash"`
-	TelemetryRootHash   string   `json:"telemetry_root_hash"`
-	LastTransitionBlock uint64   `json:"last_transition_block"`
-	UpdatedAt           string   `json:"updated_at"`
+	ID                string   `json:"id"`
+	ClaimNumber       string   `json:"claim_number"`
+	PolicyID          string   `json:"policy_id"`
+	FarmerID          string   `json:"farmer_id"`
+	ClaimedAmount     float64  `json:"claimed_amount"`
+	ApprovedAmount    float64  `json:"approved_amount"`
+	DamageReason      string   `json:"damage_reason"`
+	DamageEventDate   string   `json:"damage_event_date"`
+	Status            string   `json:"status"`
+	EvidenceHashes    []string `json:"evidence_hashes"`
+	AIAssessmentHash  string   `json:"ai_assessment_hash"`
+	TelemetryRootHash string   `json:"telemetry_root_hash"`
+	LastTxID          string   `json:"last_tx_id"`
+	UpdatedAt         string   `json:"updated_at"`
 }
 
-// StateTransitionRecord captures an immutable state transition
+// StateTransitionRecord captures an immutable state transition. The block number is assigned by
+// the ordering service, so it is not known inside chaincode; clients read it from the tx receipt.
 type StateTransitionRecord struct {
-	ClaimID     string `json:"claim_id"`
-	FromState   string `json:"from_state"`
-	ToState     string `json:"to_state"`
-	ActorName   string `json:"actor_name"`
-	ActorRole   string `json:"actor_role"`
-	Remarks     string `json:"remarks"`
-	TxID        string `json:"tx_id"`
-	Timestamp   string `json:"timestamp"`
-	BlockNumber uint64 `json:"block_number"`
+	ClaimID   string `json:"claim_id"`
+	FromState string `json:"from_state"`
+	ToState   string `json:"to_state"`
+	ActorName string `json:"actor_name"`
+	ActorRole string `json:"actor_role"`
+	ActorMSP  string `json:"actor_msp"`
+	Remarks   string `json:"remarks"`
+	TxID      string `json:"tx_id"`
+	Timestamp string `json:"timestamp"`
 }
 
 // TelemetryBatchAnchor records a Merkle root hash of IoT readings
@@ -66,8 +93,81 @@ type TelemetryBatchAnchor struct {
 	TxID           string `json:"tx_id"`
 }
 
-// InitLedger initializes the ledger with genesis state
+// txTimestamp returns the proposal timestamp. Every endorsing peer sees the same value, unlike
+// time.Now(), which differs per peer and makes endorsements fail to match (MVCC/endorsement mismatch).
+func txTimestamp(ctx contractapi.TransactionContextInterface) (string, error) {
+	ts, err := ctx.GetStub().GetTxTimestamp()
+	if err != nil {
+		return "", fmt.Errorf("failed to read transaction timestamp: %v", err)
+	}
+	return time.Unix(ts.Seconds, int64(ts.Nanos)).UTC().Format(time.RFC3339), nil
+}
+
+// requireMSP rejects callers whose organisation is not in the allowed list.
+func requireMSP(ctx contractapi.TransactionContextInterface, allowed ...string) (string, error) {
+	mspID, err := ctx.GetClientIdentity().GetMSPID()
+	if err != nil {
+		return "", fmt.Errorf("failed to read client identity: %v", err)
+	}
+	for _, a := range allowed {
+		if mspID == a {
+			return mspID, nil
+		}
+	}
+	return "", fmt.Errorf("organisation %s is not authorised for this operation", mspID)
+}
+
+func isAllowedTransition(from, to string) bool {
+	for _, s := range allowedTransitions[from] {
+		if s == to {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *SmartContract) putClaim(ctx contractapi.TransactionContextInterface, claim *ClaimAsset) error {
+	claimJSON, err := json.Marshal(claim)
+	if err != nil {
+		return err
+	}
+	return ctx.GetStub().PutState("CLAIM_"+claim.ID, claimJSON)
+}
+
+func (s *SmartContract) recordTransition(
+	ctx contractapi.TransactionContextInterface,
+	claim *ClaimAsset,
+	fromState, toState, actorName, actorRole, actorMSP, remarks, ts string,
+) error {
+	txID := ctx.GetStub().GetTxID()
+	record := StateTransitionRecord{
+		ClaimID:   claim.ID,
+		FromState: fromState,
+		ToState:   toState,
+		ActorName: actorName,
+		ActorRole: actorRole,
+		ActorMSP:  actorMSP,
+		Remarks:   remarks,
+		TxID:      txID,
+		Timestamp: ts,
+	}
+	recordJSON, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	if err := ctx.GetStub().PutState("TRANS_"+claim.ID+"_"+txID, recordJSON); err != nil {
+		return fmt.Errorf("failed to record transition: %v", err)
+	}
+	claim.LastTxID = txID
+	return nil
+}
+
+// InitLedger initializes the ledger with genesis policy state
 func (s *SmartContract) InitLedger(ctx contractapi.TransactionContextInterface) error {
+	ts, err := txTimestamp(ctx)
+	if err != nil {
+		return err
+	}
 	policies := []PolicyAsset{
 		{
 			ID:                "POL-2026-KA-001",
@@ -77,7 +177,7 @@ func (s *SmartContract) InitLedger(ctx contractapi.TransactionContextInterface) 
 			PremiumAmount:     4500.0,
 			TriggerConditions: "Drought: <15mm rain in 21 days OR Soil Moisture <12%",
 			Status:            "Active",
-			CreatedAt:         time.Now().UTC().Format(time.RFC3339),
+			CreatedAt:         ts,
 		},
 		{
 			ID:                "POL-2026-KA-002",
@@ -87,7 +187,7 @@ func (s *SmartContract) InitLedger(ctx contractapi.TransactionContextInterface) 
 			PremiumAmount:     3600.0,
 			TriggerConditions: "Flood: >150mm rain in 24 hours OR Submersion >48 hours",
 			Status:            "Active",
-			CreatedAt:         time.Now().UTC().Format(time.RFC3339),
+			CreatedAt:         ts,
 		},
 	}
 
@@ -96,12 +196,10 @@ func (s *SmartContract) InitLedger(ctx contractapi.TransactionContextInterface) 
 		if err != nil {
 			return err
 		}
-		err = ctx.GetStub().PutState("POLICY_"+policy.ID, policyJSON)
-		if err != nil {
+		if err := ctx.GetStub().PutState("POLICY_"+policy.ID, policyJSON); err != nil {
 			return fmt.Errorf("failed to put policy state: %v", err)
 		}
 	}
-
 	return nil
 }
 
@@ -116,6 +214,9 @@ func (s *SmartContract) SubmitClaim(
 	damageReason string,
 	damageDate string,
 ) error {
+	if claimedAmount <= 0 {
+		return fmt.Errorf("claimed amount must be positive")
+	}
 	exists, err := s.ClaimExists(ctx, claimID)
 	if err != nil {
 		return err
@@ -123,52 +224,54 @@ func (s *SmartContract) SubmitClaim(
 	if exists {
 		return fmt.Errorf("the claim %s already exists", claimID)
 	}
-
-	txID := ctx.GetStub().GetTxID()
-	timestamp, err := ctx.GetStub().GetTxTimestamp()
-	tsStr := time.Now().UTC().Format(time.RFC3339)
-	if err == nil && timestamp != nil {
-		tsStr = time.Unix(timestamp.Seconds, int64(timestamp.Nanos)).UTC().Format(time.RFC3339)
-	}
-
-	claim := ClaimAsset{
-		ID:                  claimID,
-		ClaimNumber:         claimNumber,
-		PolicyID:            policyID,
-		FarmerID:            farmerID,
-		ClaimedAmount:       claimedAmount,
-		ApprovedAmount:      0.0,
-		DamageReason:        damageReason,
-		DamageEventDate:     damageDate,
-		Status:              "Submitted",
-		EvidenceHashes:      []string{},
-		AIAssessmentHash:    "",
-		TelemetryRootHash:   "",
-		LastTransitionBlock: 10430,
-		UpdatedAt:           tsStr,
-	}
-
-	claimJSON, err := json.Marshal(claim)
+	ts, err := txTimestamp(ctx)
 	if err != nil {
 		return err
 	}
-
-	// Record state transition
-	transition := StateTransitionRecord{
-		ClaimID:     claimID,
-		FromState:   "Draft",
-		ToState:     "Submitted",
-		ActorName:   farmerID,
-		ActorRole:   "Farmer",
-		Remarks:     "Parametric claim submitted via mobile application",
-		TxID:        txID,
-		Timestamp:   tsStr,
-		BlockNumber: 10430,
+	mspID, err := ctx.GetClientIdentity().GetMSPID()
+	if err != nil {
+		return fmt.Errorf("failed to read client identity: %v", err)
 	}
-	transJSON, _ := json.Marshal(transition)
-	_ = ctx.GetStub().PutState("TRANS_"+claimID+"_"+txID, transJSON)
 
-	return ctx.GetStub().PutState("CLAIM_"+claimID, claimJSON)
+	claim := &ClaimAsset{
+		ID:              claimID,
+		ClaimNumber:     claimNumber,
+		PolicyID:        policyID,
+		FarmerID:        farmerID,
+		ClaimedAmount:   claimedAmount,
+		ApprovedAmount:  0.0,
+		DamageReason:    damageReason,
+		DamageEventDate: damageDate,
+		Status:          "Submitted",
+		EvidenceHashes:  []string{},
+		UpdatedAt:       ts,
+	}
+	if err := s.recordTransition(ctx, claim, "Draft", "Submitted", farmerID, "Farmer", mspID,
+		"Parametric claim submitted", ts); err != nil {
+		return err
+	}
+	return s.putClaim(ctx, claim)
+}
+
+// AnchorEvidenceHash appends the SHA-256 fingerprint of an off-chain evidence file
+func (s *SmartContract) AnchorEvidenceHash(ctx contractapi.TransactionContextInterface, claimID string, sha256Hex string) error {
+	if len(sha256Hex) != 64 {
+		return fmt.Errorf("evidence hash must be a 64-character SHA-256 hex digest")
+	}
+	claim, err := s.QueryClaim(ctx, claimID)
+	if err != nil {
+		return err
+	}
+	if claim.Status == "Closed" {
+		return fmt.Errorf("claim %s is closed", claimID)
+	}
+	ts, err := txTimestamp(ctx)
+	if err != nil {
+		return err
+	}
+	claim.EvidenceHashes = append(claim.EvidenceHashes, sha256Hex)
+	claim.UpdatedAt = ts
+	return s.putClaim(ctx, claim)
 }
 
 // AnchorAIAssessment binds algorithmic advisory indicators to the claim
@@ -178,23 +281,26 @@ func (s *SmartContract) AnchorAIAssessment(
 	assessmentHash string,
 	lossPercentage float64,
 ) error {
+	if _, err := requireMSP(ctx, InsurerMSP); err != nil {
+		return err
+	}
+	if lossPercentage < 0 || lossPercentage > 100 {
+		return fmt.Errorf("loss percentage must be within [0, 100]")
+	}
 	claim, err := s.QueryClaim(ctx, claimID)
 	if err != nil {
 		return err
 	}
-
-	claim.AIAssessmentHash = assessmentHash
-	claim.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-
-	claimJSON, err := json.Marshal(claim)
+	ts, err := txTimestamp(ctx)
 	if err != nil {
 		return err
 	}
-
-	return ctx.GetStub().PutState("CLAIM_"+claimID, claimJSON)
+	claim.AIAssessmentHash = assessmentHash
+	claim.UpdatedAt = ts
+	return s.putClaim(ctx, claim)
 }
 
-// TransitionClaimState advances claim through lifecycle states
+// TransitionClaimState advances a claim along the lifecycle graph (insurer or regulator only)
 func (s *SmartContract) TransitionClaimState(
 	ctx contractapi.TransactionContextInterface,
 	claimID string,
@@ -203,64 +309,69 @@ func (s *SmartContract) TransitionClaimState(
 	actorRole string,
 	remarks string,
 ) error {
+	mspID, err := requireMSP(ctx, InsurerMSP, RegulatorMSP)
+	if err != nil {
+		return err
+	}
+	if newState == "Approved" {
+		return fmt.Errorf("use ApproveClaim to approve a claim with a payout amount")
+	}
 	claim, err := s.QueryClaim(ctx, claimID)
 	if err != nil {
 		return err
 	}
-
+	if !isAllowedTransition(claim.Status, newState) {
+		return fmt.Errorf("illegal state transition from '%s' to '%s'", claim.Status, newState)
+	}
+	ts, err := txTimestamp(ctx)
+	if err != nil {
+		return err
+	}
 	oldState := claim.Status
 	claim.Status = newState
-	claim.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-
-	txID := ctx.GetStub().GetTxID()
-	transition := StateTransitionRecord{
-		ClaimID:     claimID,
-		FromState:   oldState,
-		ToState:     newState,
-		ActorName:   actorName,
-		ActorRole:   actorRole,
-		Remarks:     remarks,
-		TxID:        txID,
-		Timestamp:   claim.UpdatedAt,
-		BlockNumber: 10435,
+	claim.UpdatedAt = ts
+	if newState == "Rejected" {
+		claim.ApprovedAmount = 0
 	}
-
-	transJSON, err := json.Marshal(transition)
-	if err != nil {
+	if err := s.recordTransition(ctx, claim, oldState, newState, actorName, actorRole, mspID, remarks, ts); err != nil {
 		return err
 	}
-	_ = ctx.GetStub().PutState("TRANS_"+claimID+"_"+txID, transJSON)
-
-	claimJSON, err := json.Marshal(claim)
-	if err != nil {
-		return err
-	}
-
-	return ctx.GetStub().PutState("CLAIM_"+claimID, claimJSON)
+	return s.putClaim(ctx, claim)
 }
 
-// ApproveClaim authorizes insurance payout
+// ApproveClaim authorizes an insurance payout (insurer organisation only)
 func (s *SmartContract) ApproveClaim(
 	ctx contractapi.TransactionContextInterface,
 	claimID string,
 	approvedAmount float64,
 	remarks string,
 ) error {
+	mspID, err := requireMSP(ctx, InsurerMSP)
+	if err != nil {
+		return err
+	}
 	claim, err := s.QueryClaim(ctx, claimID)
 	if err != nil {
 		return err
 	}
-
-	claim.ApprovedAmount = approvedAmount
-	claim.Status = "Approved"
-	claim.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-
-	claimJSON, err := json.Marshal(claim)
+	if !isAllowedTransition(claim.Status, "Approved") {
+		return fmt.Errorf("claim in state '%s' cannot be approved", claim.Status)
+	}
+	if approvedAmount < 0 || approvedAmount > claim.ClaimedAmount {
+		return fmt.Errorf("approved amount must be between 0 and the claimed amount (%.2f)", claim.ClaimedAmount)
+	}
+	ts, err := txTimestamp(ctx)
 	if err != nil {
 		return err
 	}
-
-	return ctx.GetStub().PutState("CLAIM_"+claimID, claimJSON)
+	oldState := claim.Status
+	claim.ApprovedAmount = approvedAmount
+	claim.Status = "Approved"
+	claim.UpdatedAt = ts
+	if err := s.recordTransition(ctx, claim, oldState, "Approved", mspID, "Insurer", mspID, remarks, ts); err != nil {
+		return err
+	}
+	return s.putClaim(ctx, claim)
 }
 
 // AnchorTelemetryMerkleRoot anchors a batch of sensor readings
@@ -271,21 +382,32 @@ func (s *SmartContract) AnchorTelemetryMerkleRoot(
 	merkleRootHash string,
 	readingCount int,
 ) error {
-	txID := ctx.GetStub().GetTxID()
+	if len(merkleRootHash) != 64 {
+		return fmt.Errorf("merkle root must be a 64-character SHA-256 hex digest")
+	}
+	existing, err := ctx.GetStub().GetState("TELEMETRY_" + batchID)
+	if err != nil {
+		return fmt.Errorf("failed to read from world state: %v", err)
+	}
+	if existing != nil {
+		return fmt.Errorf("telemetry batch %s already anchored", batchID)
+	}
+	ts, err := txTimestamp(ctx)
+	if err != nil {
+		return err
+	}
 	record := TelemetryBatchAnchor{
 		BatchID:        batchID,
 		FarmPlotID:     farmPlotID,
 		MerkleRootHash: merkleRootHash,
 		ReadingCount:   readingCount,
-		Timestamp:      time.Now().UTC().Format(time.RFC3339),
-		TxID:           txID,
+		Timestamp:      ts,
+		TxID:           ctx.GetStub().GetTxID(),
 	}
-
 	recordJSON, err := json.Marshal(record)
 	if err != nil {
 		return err
 	}
-
 	return ctx.GetStub().PutState("TELEMETRY_"+batchID, recordJSON)
 }
 
@@ -300,11 +422,9 @@ func (s *SmartContract) QueryClaim(ctx contractapi.TransactionContextInterface, 
 	}
 
 	var claim ClaimAsset
-	err = json.Unmarshal(claimJSON, &claim)
-	if err != nil {
+	if err := json.Unmarshal(claimJSON, &claim); err != nil {
 		return nil, err
 	}
-
 	return &claim, nil
 }
 

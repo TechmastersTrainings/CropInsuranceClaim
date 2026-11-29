@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Optional
 from pydantic import BaseModel
 
 
@@ -38,6 +39,19 @@ class BlockResponse(BaseModel):
     endorser_msp: str
     status: str
     timestamp: str
+    previous_hash: Optional[str] = None
+    data_hash: Optional[str] = None
+    block_hash: Optional[str] = None
 
     class Config:
         from_attributes = True
+
+
+class LedgerVerificationResponse(BaseModel):
+    valid: bool
+    blocks_checked: int
+    legacy_unchained_blocks: int
+    tip_block_number: Optional[int] = None
+    tip_block_hash: Optional[str] = None
+    first_invalid_block: Optional[int] = None
+    message: str

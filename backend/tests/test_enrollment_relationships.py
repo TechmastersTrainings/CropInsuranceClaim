@@ -9,7 +9,7 @@ def test_apply_policy_requires_document_and_maps_relationship(client, farmer_tok
     # Missing file upload must be rejected (422)
     missing_res = client.post(
         "/api/v1/enrollments/apply",
-        data={"farm_plot_id": "1", "policy_id": "1", "document_types": "Land Record (RoR / Khata)"},
+        data={"farm_plot_id": "1", "policy_id": "3", "document_types": "Land Record (RoR / Khata)"},
         headers=farmer_headers,
     )
     assert missing_res.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
@@ -23,7 +23,7 @@ def test_apply_policy_requires_document_and_maps_relationship(client, farmer_tok
         "/api/v1/enrollments/apply",
         data={
             "farm_plot_id": "1",
-            "policy_id": "1",
+            "policy_id": "3",
             "document_types": ["Land Record (RoR / Khata)", "Sowing Certificate"],
         },
         files=[
@@ -35,7 +35,7 @@ def test_apply_policy_requires_document_and_maps_relationship(client, farmer_tok
     assert apply_res.status_code == status.HTTP_201_CREATED
     enr = apply_res.json()
     assert enr["farm_plot_id"] == 1
-    assert enr["policy_id"] == 1
+    assert enr["policy_id"] == 3
     assert len(enr["documents"]) == 2
     assert enr["documents"][0]["sha256_hash"] == expected_sha
     assert enr["documents"][0]["verified_status"] == "PENDING_REVIEW"
@@ -43,7 +43,7 @@ def test_apply_policy_requires_document_and_maps_relationship(client, farmer_tok
     # Duplicate active enrollment for the same plot & policy is blocked
     dup_res = client.post(
         "/api/v1/enrollments/apply",
-        data={"farm_plot_id": "1", "policy_id": "1", "document_types": ["Land Record (RoR / Khata)"]},
+        data={"farm_plot_id": "1", "policy_id": "3", "document_types": ["Land Record (RoR / Khata)"]},
         files=[("files", ("khata_dup.pdf", land_doc_bytes, "application/pdf"))],
         headers=farmer_headers,
     )
@@ -72,12 +72,14 @@ def test_apply_policy_requires_document_and_maps_relationship(client, farmer_tok
     summary = rel_res.json()
     assert summary["total_enrollments"] >= 1
     assert summary["total_documents"] >= 2
-    rel = summary["relationships"][0]
+    # Plot 1 is pre-enrolled under policy 1 in the fixtures (claims require coverage); this test
+    # applies for the multi-peril policy 3 with documents.
+    rel = next(r for r in summary["relationships"] if r["enrollment_id"] == enr["id"])
     assert rel["farmer_name"] == "Basavaraj Patil"
     assert rel["survey_number"] == "SY-442/1B"
     assert rel["underwriter_name"]
     assert len(rel["documents"]) == 2
-    assert len(rel["claims"]) >= 1
+    assert any(len(r["claims"]) >= 1 for r in summary["relationships"])
 
 
 def test_real_claim_evidence_file_upload_computes_sha256(client, farmer_token):

@@ -73,3 +73,5 @@ $RECYCLE.BIN/
 # Blockchain artifacts
 blockchain/artifacts/
 blockchain/cache/
+
+backend/test_uploads/

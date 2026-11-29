@@ -71,3 +71,14 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserResponse
+
+
+class AdminUserCreate(BaseModel):
+    """Administrator-provisioned account (any role, including INSURER / ADMIN / AUDITOR)."""
+    email: EmailStr
+    full_name: str
+    password: str
+    role: UserRole
+    phone: Optional[str] = None
+    district: Optional[str] = None
+    state: Optional[str] = None

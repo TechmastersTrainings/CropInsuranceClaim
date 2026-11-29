@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Layers, ShieldCheck, Hash, CheckCircle2, Search, ExternalLink, Cpu, FileText, Check, ShieldAlert } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { verifyLedgerIntegrity } from "../services/api";
 
 export function BlockchainLedgerPage() {
   const { ledger } = useApp();
@@ -9,22 +10,30 @@ export function BlockchainLedgerPage() {
   const [auditResult, setAuditResult] = useState(null);
 
   const filtered = ledger.filter(b =>
-    b.txHash.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    b.claimId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    b.event.toLowerCase().includes(searchTerm.toLowerCase())
+    (b.txHash || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (b.claimId || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (b.event || "").toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  const handleRunAudit = () => {
+  // Server-side verification: the backend re-derives every block's data and header hash from
+  // genesis to tip and reports the first tampered block. Nothing is assumed client-side.
+  const handleRunAudit = async () => {
     setIsAuditing(true);
     setAuditResult(null);
-    setTimeout(() => {
-      setIsAuditing(false);
+    try {
+      const res = await verifyLedgerIntegrity();
       setAuditResult({
-        status: "VALID",
-        blocksChecked: ledger.length,
-        message: `Ledger integrity cryptographically verified. ${ledger.length} blocks traversed from Genesis to Tip. All SHA-256 block hash pointers match.`
+        status: res.valid ? "VALID" : "TAMPERED",
+        blocksChecked: res.blocks_checked,
+        message: res.legacy_unchained_blocks
+          ? `${res.message} (${res.legacy_unchained_blocks} legacy unchained block(s) excluded.)`
+          : res.message
       });
-    }, 600);
+    } catch (err) {
+      setAuditResult({ status: "ERROR", blocksChecked: 0, message: err.message });
+    } finally {
+      setIsAuditing(false);
+    }
   };
 
   return (
@@ -56,10 +65,15 @@ export function BlockchainLedgerPage() {
       </div>
 
       {auditResult && (
-        <div className="alert-banner alert-success" style={{ marginBottom: 20 }}>
-          <CheckCircle2 size={18} />
+        <div className={`alert-banner ${auditResult.status === "VALID" ? "alert-success" : "alert-danger"}`} style={{ marginBottom: 20 }}>
+          {auditResult.status === "VALID" ? <CheckCircle2 size={18} /> : <ShieldAlert size={18} />}
           <div>
-            <strong>Cryptographic Verification PASSED:</strong> {auditResult.message}
+            <strong>
+              {auditResult.status === "VALID"
+                ? "Cryptographic Verification PASSED:"
+                : auditResult.status === "TAMPERED" ? "TAMPERING DETECTED:" : "Verification unavailable:"}
+            </strong>{" "}
+            {auditResult.message}
           </div>
         </div>
       )}

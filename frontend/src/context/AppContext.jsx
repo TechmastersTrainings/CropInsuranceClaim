@@ -1,8 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import {
   CROPS_CATALOG,
-  POLICIES_DATA,
-  IOT_TELEMETRY_SERIES
+  POLICIES_DATA
 } from "../data/mockData";
 import {
   checkBackendHealth,
@@ -14,8 +13,101 @@ import {
   fetchEnrollments,
   submitNewClaim,
   transitionClaim,
-  uploadClaimEvidence
+  uploadClaimEvidence,
+  fetchDevices,
+  fetchBlockchainBlocks,
+  fetchNotifications,
+  fetchAuditLogs,
+  fetchTelemetry
 } from "../services/api";
+
+// ---- backend -> UI shape mappers
+const mapDevice = (d) => ({
+  id: d.device_identifier,
+  backendId: d.id,
+  farmId: d.farm_plot_id,
+  farm: `Plot #${d.farm_plot_id}`,
+  type: d.device_type,
+  battery: d.battery_level,
+  signal: d.signal_strength,
+  status: d.status,
+  lastSync: d.last_seen ? new Date(d.last_seen).toLocaleString() : "Never"
+});
+
+const mapBlock = (b) => ({
+  blockNumber: b.block_number,
+  txHash: b.tx_hash,
+  claimId: b.claim_number,
+  event: b.event_name,
+  endorsers: b.endorser_msp,
+  timestamp: b.timestamp,
+  status: b.status,
+  blockHash: b.block_hash,
+  previousHash: b.previous_hash
+});
+
+const mapNotification = (n) => ({
+  id: n.id,
+  title: n.title,
+  message: n.message,
+  type: n.notification_type,
+  read: n.is_read,
+  timestamp: n.created_at ? new Date(n.created_at).toLocaleString() : ""
+});
+
+const mapAuditLog = (l) => ({
+  id: l.id,
+  timestamp: l.created_at ? new Date(l.created_at).toLocaleString() : "",
+  actor: l.actor_email,
+  role: l.actor_role,
+  action: l.action,
+  target: l.target_entity,
+  ip: l.ip_address
+});
+
+// Oldest -> newest so line charts read left to right
+const mapTelemetrySeries = (readings) =>
+  [...readings].reverse().map((r) => ({
+    time: r.recorded_at ? new Date(r.recorded_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "",
+    temp: r.temperature,
+    moisture: r.moisture,
+    humidity: r.humidity,
+    rainfall: r.rainfall,
+    deviceId: r.device_id,
+    farmPlotId: r.farm_plot_id,
+    crcValid: r.crc_valid
+  }));
+
+const mapClaim = (c) => ({
+  id: c.claim_number || `CLM-${c.id}`,
+  backendId: c.id,
+  farmerId: c.farmer_id,
+  farmId: c.farm_plot_id,
+  farmName: `Plot #${c.farm_plot_id}`,
+  policyId: c.policy_id,
+  claimedAmount: c.claimed_amount,
+  approvedAmount: c.approved_amount,
+  damageReason: c.damage_reason,
+  eventDate: c.damage_event_date,
+  submissionDate: c.created_at ? c.created_at.split("T")[0] : "",
+  status: c.status,
+  blockchainTx: c.blockchain_tx_hash || "",
+  aiAssessment: {
+    status: c.ai_condition_indicator ? "Completed" : "Assessment Pending",
+    conditionIndicator: c.ai_condition_indicator || "In-situ & satellite telemetry verification",
+    estimatedDamagePct: c.ai_loss_percentage || 0,
+    weatherCorrelationScore: c.weather_correlation_score || 0.0,
+    reviewRecommendation: c.status === "Approved" ? "Parametric Payout Authorized" : "Under Adjudication",
+    sensorAnomalyNoted: c.officer_remarks || "Awaiting surveyor adjudication"
+  },
+  timeline: (c.transitions || []).map(t => ({
+    step: `Status: ${t.to_state}`,
+    timestamp: t.created_at ? new Date(t.created_at).toLocaleString() : "",
+    actor: `${t.actor_name} (${t.actor_role}) - ${t.remarks || ""}`,
+    block: t.blockchain_block,
+    state: "Completed"
+  }))
+});
 
 const AppContext = createContext();
 
@@ -44,18 +136,19 @@ export function AppProvider({ children }) {
   const [ledger, setLedger] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
+  const [telemetrySeries, setTelemetrySeries] = useState([]);
   
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [backendConnected, setBackendConnected] = useState(false);
   const [demoMode, setDemoMode] = useState(false);
 
-  // Sync user-created records from MySQL backend
+  // Sync user-created records from the backend
   const loadUserDataFromBackend = useCallback(async () => {
     try {
       const token = localStorage.getItem("agrishield_token");
       if (!token) return;
 
-      // 1. Fetch user's registered farm plots from MySQL
+      // 1. Fetch user's registered farm plots
       try {
         const apiFarms = await fetchFarms();
         if (Array.isArray(apiFarms)) {
@@ -81,43 +174,11 @@ export function AppProvider({ children }) {
         // User might not have plots yet
       }
 
-      // 2. Fetch user's claims from MySQL
+      // 2. Fetch user's claims
       try {
         const apiClaims = await fetchClaims();
         if (Array.isArray(apiClaims)) {
-          setClaims(apiClaims.map(c => ({
-            id: c.claim_number || `CLM-2026-${c.id}`,
-            backendId: c.id,
-            farmerId: c.farmer_id,
-            farmId: c.farm_plot_id,
-            farmName: `Plot #${c.farm_plot_id}`,
-            policyId: c.policy_id,
-            claimedAmount: c.claimed_amount,
-            approvedAmount: c.approved_amount,
-            damageReason: c.damage_reason,
-            eventDate: c.damage_event_date,
-            submissionDate: c.created_at ? c.created_at.split("T")[0] : new Date().toISOString().split("T")[0],
-            status: c.status,
-            blockchainTx: c.blockchain_tx_hash || "0x0000000000000000000000000000000000000000",
-            aiAssessment: {
-              status: c.ai_condition_indicator ? "Completed" : "Assessment Pending",
-              conditionIndicator: c.ai_condition_indicator || "In-situ & satellite telemetry verification",
-              estimatedDamagePct: c.ai_loss_percentage || 0,
-              weatherCorrelationScore: c.weather_correlation_score || 0.0,
-              reviewRecommendation: c.status === "Approved" ? "Parametric Payout Authorized" : "Under Adjudication",
-              sensorAnomalyNoted: c.officer_remarks || "Awaiting surveyor adjudication"
-            },
-            timeline: c.transitions && c.transitions.length > 0
-              ? c.transitions.map(t => ({
-                  step: `Status: ${t.to_state}`,
-                  timestamp: t.created_at ? new Date(t.created_at).toLocaleString() : new Date().toLocaleString(),
-                  actor: `${t.actor_name} (${t.actor_role}) - ${t.remarks || ""}`,
-                  state: "Completed"
-                }))
-              : [
-                  { step: "Claim Submitted", timestamp: new Date().toLocaleString(), actor: "Farmer", state: "Completed" }
-                ]
-          })));
+          setClaims(apiClaims.map(mapClaim));
         }
       } catch (err) {
         // User might not have claims yet
@@ -132,6 +193,22 @@ export function AppProvider({ children }) {
       } catch (err) {
         // User might not have enrollments yet
       }
+
+      // 4. Devices, ledger, notifications, telemetry and (role-permitting) audit logs.
+      //    Each is independent: a 403 on one (e.g. audit logs for farmers) must not block the rest.
+      const results = await Promise.allSettled([
+        fetchDevices(),
+        fetchBlockchainBlocks(),
+        fetchNotifications(),
+        fetchTelemetry(undefined, 24),
+        fetchAuditLogs()
+      ]);
+      const [devRes, blockRes, notifRes, teleRes, auditRes] = results;
+      if (devRes.status === "fulfilled") setDevices(devRes.value.map(mapDevice));
+      if (blockRes.status === "fulfilled") setLedger(blockRes.value.map(mapBlock));
+      if (notifRes.status === "fulfilled") setNotifications(notifRes.value.map(mapNotification));
+      if (teleRes.status === "fulfilled") setTelemetrySeries(mapTelemetrySeries(teleRes.value));
+      if (auditRes.status === "fulfilled") setAuditLogs(auditRes.value.map(mapAuditLog));
     } catch (e) {
       console.warn("Could not sync user data from backend:", e);
     }
@@ -144,7 +221,7 @@ export function AppProvider({ children }) {
       if (health && health.status === "healthy") {
         setBackendConnected(true);
         try {
-          // Fetch master certified crop catalog from MySQL
+          // Fetch master certified crop catalog
           const apiCrops = await fetchCropsRegistry();
           if (apiCrops && apiCrops.length > 0) {
             setCrops(apiCrops.map(c => ({
@@ -160,7 +237,7 @@ export function AppProvider({ children }) {
             })));
           }
 
-          // Fetch master PMFBY policies from MySQL
+          // Fetch master PMFBY policies
           const apiPolicies = await fetchPolicies();
           if (apiPolicies && apiPolicies.length > 0) {
             setPolicies(apiPolicies.map(p => ({
@@ -198,6 +275,7 @@ export function AppProvider({ children }) {
   }, [loadUserDataFromBackend]);
 
   const loginUserSession = (userData, role) => {
+    role = (userData && userData.role) || role;
     setUser(userData);
     setCurrentRole(role);
     try {
@@ -208,6 +286,7 @@ export function AppProvider({ children }) {
   };
 
   const registerUserSession = (userData, role) => {
+    role = (userData && userData.role) || role;
     setUser(userData);
     setCurrentRole(role);
     try {
@@ -223,6 +302,11 @@ export function AppProvider({ children }) {
     setFarms([]);
     setClaims([]);
     setEnrollments([]);
+    setDevices([]);
+    setLedger([]);
+    setNotifications([]);
+    setAuditLogs([]);
+    setTelemetrySeries([]);
     try {
       localStorage.removeItem("agrishield_user");
       localStorage.removeItem("agrishield_role");
@@ -238,7 +322,7 @@ export function AppProvider({ children }) {
     loadUserDataFromBackend();
   };
 
-  // Add new farm plot: Saves directly into MySQL database
+  // Add new farm plot: Saves directly into the backend database
   const addFarm = async (newFarm) => {
     try {
       const created = await createFarmPlot({
@@ -277,16 +361,13 @@ export function AppProvider({ children }) {
       setFarms(prev => [mapped, ...prev]);
       return mapped;
     } catch (err) {
-      console.error("Backend error saving farm plot to MySQL:", err);
-      // Fallback local persistence if network unavailable
-      const fallbackId = `FARM-${Date.now() % 10000}`;
-      const mappedFallback = { ...newFarm, id: fallbackId, unit: "Acres" };
-      setFarms(prev => [mappedFallback, ...prev]);
-      return mappedFallback;
+      // Surface the real failure: a locally invented record would look saved but never reach the database
+      console.error("Backend error saving farm plot:", err);
+      throw err;
     }
   };
 
-  // Add new claim: Saves directly into MySQL database & triggers FSM state transition
+  // Add new claim: Saves directly into the backend database & triggers FSM state transition
   const addClaim = async (newClaim) => {
     if (!user) {
       throw new Error("Authentication Required: Only authenticated farmers can submit claims under PMFBY regulations.");
@@ -347,71 +428,30 @@ export function AppProvider({ children }) {
       };
 
       setClaims(prev => [mapped, ...prev]);
+      loadUserDataFromBackend();  // refresh ledger / notifications created by the submission
       return mapped.id;
     } catch (err) {
-      console.error("Backend error saving claim to MySQL:", err);
-      // Fallback local persistence if offline
-      const id = `CLM-2026-${Math.floor(884 + Math.random() * 100)}`;
-      const tx = `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join("")}`;
-      const claimRecord = {
-        ...newClaim,
-        id,
-        blockchainTx: tx,
-        submissionDate: new Date().toISOString().split("T")[0],
-        status: "Submitted",
-        aiAssessment: {
-          status: "Assessment Pending",
-          conditionIndicator: "Queued for automated assessment",
-          estimatedDamagePct: 0,
-          weatherCorrelationScore: 0.0,
-          reviewRecommendation: "Evidence submitted",
-          sensorAnomalyNoted: "Processing station telemetry"
-        },
-        timeline: [
-          { step: "Claim Submitted", timestamp: new Date().toLocaleString(), actor: user.name, state: "Completed" }
-        ]
-      };
-      setClaims(prev => [claimRecord, ...prev]);
-      return id;
+      // Do not fabricate a claim number or blockchain hash when the backend rejects the claim
+      console.error("Backend error saving claim:", err);
+      throw err;
     }
   };
 
-  // Update claim status: Persists transition to MySQL and records transition audit log
-  const updateClaimStatus = async (claimId, newStatus, remarks) => {
-    const actorName = user?.name || `Authorized Officer (${currentRole})`;
-    const actorRole = user?.role || currentRole;
-
-    try {
-      const claimObj = claims.find(c => c.id === claimId || c.backendId === claimId);
-      const targetId = claimObj?.backendId || claimId;
-      await transitionClaim(targetId, newStatus, remarks);
-    } catch (err) {
-      console.warn("Backend state transition warning:", err.message);
-    }
-
-    setClaims(prev => prev.map(c => {
-      if (c.id === claimId || c.backendId === claimId) {
-        return {
-          ...c,
-          status: newStatus,
-          timeline: [
-            ...(c.timeline || []),
-            {
-              step: `Status changed to ${newStatus}`,
-              timestamp: new Date().toLocaleString(),
-              actor: `${actorName} (${actorRole}) - ${remarks || "Action processed"}`,
-              state: "Completed"
-            }
-          ]
-        };
-      }
-      return c;
-    }));
+  // Update claim status: the backend state machine is the source of truth. Errors (illegal
+  // transition, missing role) are re-thrown so the UI never shows a transition that did not happen.
+  const updateClaimStatus = async (claimId, newStatus, remarks, approvedAmount) => {
+    const claimObj = claims.find(c => c.id === claimId || c.backendId === claimId);
+    const targetId = claimObj?.backendId || claimId;
+    const updated = await transitionClaim(targetId, newStatus, remarks, approvedAmount);
+    const mapped = mapClaim(updated);
+    setClaims(prev => prev.map(c => (c.id === claimId || c.backendId === claimId) ? { ...c, ...mapped, crop: c.crop, farmName: c.farmName } : c));
+    loadUserDataFromBackend();
+    return mapped;
   };
 
   const updateClaimAIAssessment = (claimId, assessmentData) => {
     setClaims(prev => prev.map(c => {
-      if (c.id === claimId) {
+      if (c.id === claimId || c.backendId === claimId) {
         return {
           ...c,
           aiAssessment: {
@@ -448,6 +488,7 @@ export function AppProvider({ children }) {
         policies,
         enrollments,
         refreshEnrollments: loadUserDataFromBackend,
+        refreshAll: loadUserDataFromBackend,
         claims,
         addClaim,
         updateClaimStatus,
@@ -460,7 +501,7 @@ export function AppProvider({ children }) {
         backendConnected,
         demoMode,
         setDemoMode,
-        telemetrySeries: IOT_TELEMETRY_SERIES
+        telemetrySeries
       }}
     >
       {children}

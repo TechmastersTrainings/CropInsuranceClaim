@@ -5,7 +5,7 @@
 [![React](https://img.shields.io/badge/React-18.x-61DAFB.svg?logo=react)](https://react.dev)
 [![Hyperledger Fabric](https://img.shields.io/badge/Hyperledger_Fabric-v2.5-2F3136.svg?logo=hyperledger)](https://www.hyperledger.org/projects/fabric)
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB.svg?logo=python)](https://python.org)
-[![Pytest](https://img.shields.io/badge/Pytest-45%20Passed-brightgreen.svg?logo=pytest)](https://pytest.org)
+[![Pytest](https://img.shields.io/badge/Pytest-94%20Passed-brightgreen.svg?logo=pytest)](https://pytest.org)
 
 AgriClaim Shield is an enterprise-grade, end-to-end prototype for automated parametric crop insurance claims. It unifies in-situ IoT telemetry probes, agronomic machine learning damage assessment models, and Hyperledger Fabric distributed smart contracts to automate claim adjudication, prevent fraud, and expedite payouts for smallholder farmers.
 
@@ -168,7 +168,7 @@ Access the frontend at `http://127.0.0.1:5173`.
 
 ## Running the Automated Test Suite
 
-All 45 automated unit, integration, and security tests can be executed across all components with:
+All 94 automated unit, integration, and security tests can be executed across all components with:
 
 ```bash
 .\backend\venv\Scripts\python.exe -m pytest -v
@@ -187,11 +187,34 @@ All 45 automated unit, integration, and security tests can be executed across al
 | **AI Subsystem** | `ai/tests/test_*.py` | 10 | Classifier, regressor, anomaly detection, ExG image extraction, Section 25 IP protection |
 | **IoT Subsystem** | `iot/tests/test_*.py` | 6 | ESP32 physics, CRC32 consistency, offline flash buffering, API frame ingestion |
 | **Blockchain** | `blockchain/tests/test_*.py` | 7 | Merkle tree calculation, SHA-256 block pointers, ledger immutability & tamper detection |
-| **Total** | | **45 Passed** | **100% Pass Rate** |
+| **Gap regression** | `backend/tests/test_gap_fixes.py` | 16 | RBAC, enrollment rules, payout, lifecycle, ledger tamper detection |
+| **Total (all suites)** | | **94 Passed** | **100% Pass Rate** |
 
 ---
 
+## Integration Audit (Nov 2026)
+
+An end-to-end audit fixed the gaps that kept the subsystems from working together; see
+`AUDIT_GAP_REPORT.md` for the full list. Behaviour changes worth knowing:
+
+- Telemetry frames must carry `sequence_number`; the backend recomputes the CRC32 and rejects
+  corrupted (422), replayed (409) or mis-bound (409) frames.
+- Claims require an ACTIVE/VERIFIED enrollment; approval pays the PMFBY formula
+  (`(loss - deductible) / (100 - deductible) x sum insured`) unless an officer overrides it (capped).
+- Self-registration creates farmers only; other roles via `POST /api/v1/admin/users`.
+- Every claim, evidence, AI and enrollment event is a SHA-256 hash-chained block;
+  `GET /api/v1/blockchain/verify` re-derives the chain.
+- Default database is SQLite (`DATABASE_URL` overrides; PostgreSQL in Docker/CI).
+
+## Cloud Deployment (Render + Vercel + Neon)
+
+Backend on Render (`render.yaml`), frontend on Vercel (`frontend/vercel.json`), database on
+Neon Postgres. Step-by-step instructions: [`DEPLOY.md`](DEPLOY.md).
+
 ## Default Seed Credentials
+
+Seeded when `SEED_DEMO_USERS=true` (default outside production; Docker uses `ENVIRONMENT=demo`).
+
 
 | Role | Email | Password | Preloaded Context |
 | :--- | :--- | :--- | :--- |

@@ -15,6 +15,8 @@ class SensorDevice(Base):
     signal_strength = Column(String(50), default="Strong (WiFi)")
     status = Column(String(50), default="Online", index=True)
     auth_token_hash = Column(String(255), nullable=True)
+    # Highest accepted frame sequence number (anti-replay); NULL until the first frame
+    last_sequence_number = Column(Integer, nullable=True)
     last_seen = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 

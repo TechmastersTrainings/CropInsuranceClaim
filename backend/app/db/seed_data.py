@@ -1,6 +1,44 @@
+import logging
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from backend.app.core.security import get_password_hash
 from backend.app.models.crop import CropRegistry
 from backend.app.models.policy import InsurancePolicy
+from backend.app.models.user import User, UserRole
+
+logger = logging.getLogger("uvicorn.error")
+
+# Demo accounts documented in README.md ("Default Seed Credentials"). Seeded only when
+# settings.SEED_DEMO_USERS is true, which is forced off in production.
+DEMO_USERS = [
+    {"email": "farmer.rajesh@agrishield.org", "full_name": "Rajesh Patil", "password": "Farmer@2026",
+     "role": UserRole.FARMER, "phone": "+91 98450 11111", "district": "Dharwad", "state": "Karnataka"},
+    {"email": "officer.suresh@icici-agri.com", "full_name": "Suresh Kumar (Claims Officer)", "password": "Insurer@2026",
+     "role": UserRole.INSURER, "phone": "+91 94480 22222", "district": "Bengaluru Zonal HQ", "state": "Karnataka"},
+    {"email": "admin.sunita@agrishield.org", "full_name": "Dr. Sunita Rao (System Admin)", "password": "Admin@2026",
+     "role": UserRole.ADMIN, "phone": "+91 98800 33333", "district": "Central Directorate", "state": "New Delhi"},
+    {"email": "v.sharma@agri.gov.in", "full_name": "V. Sharma (Govt Auditor)", "password": "Auditor@2026",
+     "role": UserRole.AUDITOR, "phone": "+91 94490 44444", "district": "Audit Cell", "state": "National Oversight"},
+]
+
+
+def seed_demo_users(db: Session) -> int:
+    """Creates the README demo accounts that do not exist yet. Returns how many were created."""
+    created = 0
+    for spec in DEMO_USERS:
+        if db.query(User).filter(User.email == spec["email"]).first():
+            continue
+        data = dict(spec)
+        password = data.pop("password")
+        db.add(User(hashed_password=get_password_hash(password), is_active=True, **data))
+        created += 1
+    try:
+        db.commit()
+    except IntegrityError:
+        # Another worker seeded concurrently
+        db.rollback()
+        return 0
+    return created
 
 
 def seed_database(db: Session):
@@ -81,4 +119,9 @@ def seed_database(db: Session):
         db.add_all([pol1, pol2, pol3])
         db.flush()
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Several uvicorn workers can start at once; whichever commits first wins.
+        db.rollback()
+        logger.info("Master catalog already seeded by another worker.")

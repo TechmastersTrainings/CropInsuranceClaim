@@ -28,10 +28,15 @@ export function FarmRegistryPage() {
 
   const handleCreateFarm = async (e) => {
     e.preventDefault();
-    await addFarm({
-      ...formData,
-      area: parseFloat(formData.area) || 1.0
-    });
+    try {
+      await addFarm({
+        ...formData,
+        area: parseFloat(formData.area) || 1.0
+      });
+    } catch (err) {
+      alert("Could not register plot: " + err.message);
+      return;
+    }
     setFormData({
       name: "",
       surveyNo: "",

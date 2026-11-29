@@ -50,3 +50,21 @@ def test_tamper_detection_on_block_data():
     is_valid, msg = gateway.verify_ledger_integrity()
     assert is_valid is False
     assert "Data tampering detected" in msg
+
+
+def test_tamper_detection_on_tip_block_with_recomputed_data_hash():
+    """Rewriting the newest block's transactions and its data_hash must still be detected."""
+    import json
+    from blockchain.client.gateway import compute_sha256
+    gateway = FabricLedgerGateway()
+    gateway.anchor_claim_submission(
+        claim_number="CLM-2026-003", farmer_id=3, farm_plot_id=3, policy_id=1,
+        claimed_amount=50000.0, damage_reason="Drought", damage_event_date="2026-09-22"
+    )
+    tip = gateway.blocks[-1]
+    tip.transactions[0]["payload"]["claimed_amount"] = 5000000.0
+    tip.data_hash = compute_sha256(json.dumps(tip.transactions, sort_keys=True))
+
+    is_valid, msg = gateway.verify_ledger_integrity()
+    assert is_valid is False
+    assert "Header hash mismatch" in msg

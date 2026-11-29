@@ -46,3 +46,16 @@ def test_canopy_feature_extraction():
     finally:
         if os.path.exists(path):
             os.remove(path)
+
+
+def test_brown_scorched_and_bare_soil_are_not_scored_as_green():
+    """Neutral and brown surfaces must not read as half-green canopy (old (ExG+1)/2 bug)."""
+    for colour in [(150, 110, 40), (128, 128, 128), (60, 45, 30)]:
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
+            Image.new("RGB", (64, 64), colour).save(f.name, "PNG")
+            path = f.name
+        try:
+            features = CropImagePreprocessor.extract_canopy_features(path)
+            assert features["canopy_green_index"] < 0.1, colour
+        finally:
+            os.remove(path)

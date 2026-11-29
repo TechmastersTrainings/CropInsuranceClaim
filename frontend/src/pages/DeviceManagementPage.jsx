@@ -1,12 +1,13 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Cpu, Plus, Wifi, Battery, RefreshCw, Key, ShieldCheck, CheckCircle2, Send, Radio } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { Modal } from "../components/Modal";
-import { ingestTelemetry } from "../services/api";
+import { ingestTelemetry, createDevice, buildTelemetryFrame } from "../services/api";
 
 export function DeviceManagementPage() {
-  const { devices, farms } = useApp();
+  const { devices, farms, refreshAll } = useApp();
   const [deviceList, setDeviceList] = useState(devices);
+  useEffect(() => setDeviceList(devices), [devices]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [rotateSuccess, setRotateSuccess] = useState(false);
   const [pingStatus, setPingStatus] = useState(null);
@@ -22,9 +23,20 @@ export function DeviceManagementPage() {
     lastSync: "Just now"
   });
 
-  const handleCreate = (e) => {
+  const handleCreate = async (e) => {
     e.preventDefault();
-    setDeviceList([...deviceList, newDevice]);
+    const plot = farms.find(f => f.name === newDevice.farm) || farms[0];
+    try {
+      await createDevice({
+        device_identifier: newDevice.id,
+        farm_plot_id: Number(plot?.id),
+        device_type: newDevice.type
+      });
+      await refreshAll();
+    } catch (err) {
+      setPingStatus({ type: "warning", message: `Provisioning failed: ${err.message}` });
+      return;
+    }
     setNewDevice({
       id: "",
       farm: farms[0]?.name || "",
@@ -37,6 +49,8 @@ export function DeviceManagementPage() {
     setIsModalOpen(false);
   };
 
+  // NOTE: per-device key rotation is not implemented server-side yet (a single shared
+  // IOT_INGEST_API_KEY is used); this button only acknowledges the request in the UI.
   const handleRotateKey = (devId) => {
     setRotateSuccess(true);
     setTimeout(() => setRotateSuccess(false), 3000);
@@ -46,22 +60,22 @@ export function DeviceManagementPage() {
     setPingingId(dev.id);
     setPingStatus(null);
     try {
-      // Numerical plot id
-      const plotId = parseInt(String(dev.farmId || dev.farm || "1").replace(/\D/g, ""), 10) || 1;
+      const plotId = Number(dev.farmId);
       const temp = Number((26.5 + Math.random() * 6).toFixed(2));
       const moist = Number((18.0 + Math.random() * 12).toFixed(2));
       const humid = Number((55.0 + Math.random() * 20).toFixed(2));
       const rain = Number((Math.random() < 0.2 ? Math.random() * 15 : 0.0).toFixed(2));
       
-      const frame = {
-        device_identifier: dev.id,
-        farm_plot_id: plotId,
+      // Real IEEE CRC32 over the canonical token; sequence from the clock so it always increases
+      const frame = buildTelemetryFrame({
+        deviceId: dev.id,
+        farmPlotId: plotId,
         temperature: temp,
         moisture: moist,
         humidity: humid,
         rainfall: rain,
-        crc_checksum: `CRC32-OK-${Math.floor(Math.random() * 16777215).toString(16).toUpperCase().padStart(6, "0")}`
-      };
+        sequenceNumber: Math.floor(Date.now() / 1000)
+      });
 
       await ingestTelemetry(frame);
       setPingStatus({
@@ -73,8 +87,8 @@ export function DeviceManagementPage() {
       setDeviceList(prev => prev.map(d => d.id === dev.id ? { ...d, lastSync: "Just now", status: "Online" } : d));
     } catch (err) {
       setPingStatus({
-        type: "info",
-        message: `Hardware ping simulated for ${dev.id} (CRC32 checked & verified offline buffer).`
+        type: "warning",
+        message: `Frame from ${dev.id} was rejected by the backend: ${err.message}`
       });
     } finally {
       setPingingId(null);

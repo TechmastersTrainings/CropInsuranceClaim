@@ -1,14 +1,14 @@
-import secrets
 from datetime import datetime, timezone
 from typing import List, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
+from backend.app.core.ledger import append_ledger_block
 from backend.app.core.storage import save_uploaded_document
 from backend.app.db.session import get_db
 from backend.app.models.user import User, UserRole
 from backend.app.models.farm import FarmPlot
 from backend.app.models.claim import Claim
-from backend.app.models.audit import AuditLog, BlockchainBlockRecord
+from backend.app.models.audit import AuditLog
 from backend.app.models.policy import InsurancePolicy, PolicyEnrollment, EnrollmentDocument
 from backend.app.schemas.policy import (
     PolicyResponse,
@@ -50,10 +50,25 @@ def _create_enrollment_record(
     policy: InsurancePolicy,
     owner_id: int,
     initial_status: str = "ACTIVE",
+    event_name: str = "POLICY_ENROLLED",
 ) -> PolicyEnrollment:
+    existing = (
+        db.query(PolicyEnrollment)
+        .filter(
+            PolicyEnrollment.farm_plot_id == farm.id,
+            PolicyEnrollment.policy_id == policy.id,
+            PolicyEnrollment.status.in_(["ACTIVE", "PENDING_VERIFICATION", "VERIFIED"]),
+        )
+        .first()
+    )
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This farm plot is already enrolled in the selected policy.",
+        )
+
     premium = round(farm.area_acres * policy.premium_per_acre, 2)
     coverage = round(farm.area_acres * policy.coverage_per_acre, 2)
-    tx_hash = f"0x{secrets.token_hex(32)}"
 
     enrollment = PolicyEnrollment(
         farmer_id=owner_id,
@@ -61,11 +76,20 @@ def _create_enrollment_record(
         policy_id=policy.id,
         premium_paid=premium,
         coverage_amount=coverage,
-        blockchain_tx_hash=tx_hash,
         status=initial_status,
     )
     db.add(enrollment)
     db.flush()
+    block = append_ledger_block(db, event_name, f"ENR-{enrollment.id:04d}", {
+        "enrollment_id": enrollment.id,
+        "farmer_id": owner_id,
+        "farm_plot_id": farm.id,
+        "policy_code": policy.policy_code,
+        "premium": premium,
+        "coverage": coverage,
+        "status": initial_status,
+    })
+    enrollment.blockchain_tx_hash = block.tx_hash
     return enrollment
 
 
@@ -115,23 +139,10 @@ def apply_for_insurance_with_documents(
         )
 
     farm, policy = _validate_plot_and_policy(db, farm_plot_id, policy_id, current_user)
-
-    existing = (
-        db.query(PolicyEnrollment)
-        .filter(
-            PolicyEnrollment.farm_plot_id == farm.id,
-            PolicyEnrollment.policy_id == policy.id,
-            PolicyEnrollment.status.in_(["ACTIVE", "PENDING_VERIFICATION", "VERIFIED"]),
-        )
-        .first()
+    enrollment = _create_enrollment_record(
+        db, farm, policy, owner_id=farm.farmer_id, initial_status="ACTIVE",
+        event_name="POLICY_ENROLLED_WITH_EVIDENCE",
     )
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This farm plot is already enrolled in the selected policy.",
-        )
-
-    enrollment = _create_enrollment_record(db, farm, policy, owner_id=farm.farmer_id, initial_status="ACTIVE")
 
     for idx, upload in enumerate(files):
         doc_type = document_types[idx] if idx < len(document_types) else document_types[-1]
@@ -152,24 +163,11 @@ def apply_for_insurance_with_documents(
         )
 
     db.add(
-        BlockchainBlockRecord(
-            block_number=10500 + enrollment.id,
-            tx_hash=enrollment.blockchain_tx_hash,
-            channel_name="cropinsurancechannel",
-            event_name="POLICY_ENROLLED_WITH_EVIDENCE",
-            claim_number=f"ENR-{enrollment.id:04d}",
-            endorser_msp="Org1MSP, Org2MSP",
-            status="VALID",
-            timestamp=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
-        )
-    )
-    db.add(
         AuditLog(
             actor_email=current_user.email,
             actor_role=current_user.role.value,
             action=f"Applied for policy {policy.policy_code} with {len(files)} document(s)",
             target_entity=f"PLOT-{farm.id} / {policy.policy_code}",
-            ip_address="127.0.0.1",
         )
     )
 
@@ -222,6 +220,13 @@ def verify_enrollment_and_documents(
     if not enrollment:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Policy enrollment not found")
 
+    allowed_enrollment = {"ACTIVE", "VERIFIED", "PENDING_VERIFICATION", "REJECTED", "SUSPENDED"}
+    allowed_document = {"VERIFIED", "PENDING_REVIEW", "REJECTED", "FLAGGED"}
+    if verification.enrollment_status not in allowed_enrollment or verification.document_status not in allowed_document:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"enrollment_status must be one of {sorted(allowed_enrollment)}; document_status one of {sorted(allowed_document)}",
+        )
     enrollment.status = verification.enrollment_status
     for doc in enrollment.documents:
         doc.verified_status = verification.document_status
@@ -232,7 +237,6 @@ def verify_enrollment_and_documents(
             actor_role=current_user.role.value,
             action=f"Verified Enrollment #{enrollment.id} ({verification.enrollment_status} / {verification.document_status})",
             target_entity=f"ENR-{enrollment.id:04d}",
-            ip_address="127.0.0.1",
         )
     )
     db.commit()

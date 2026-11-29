@@ -49,3 +49,25 @@ def test_genuine_claim_consistency():
     assert result["anomaly_detected"] is False
     assert result["weather_correlation_score"] >= 0.80
     assert result["estimated_loss_percentage"] >= 40.0
+
+
+def test_statistical_outlier_detector_flags_spoofed_sensor_values():
+    """The Isolation Forest (previously trained but never used) now screens every assessment."""
+    predictor = CropDamagePredictor()
+    assert predictor.anomaly_detector is not None
+    result = predictor.assess_claim(
+        crop_name="Cotton",
+        crop_cycle_day=60,
+        sensor_features={"temperature_c": 5.0, "soil_moisture_pct": 95.0, "humidity_pct": 10.0,
+                         "rainfall_mm": 400.0, "consecutive_dry_days": 30},
+        canopy_features={"canopy_green_index": 0.9, "foliage_wilting_index": 0.9},
+    )
+    assert result["anomaly_detected"] is True
+    assert result["anomaly_score"] >= 0.8
+
+
+def test_assessment_without_evidence_is_marked_low_confidence():
+    result = CropDamagePredictor().assess_claim(crop_name="Cotton", crop_cycle_day=60)
+    assert result["evidence_sources"] == 0
+    assert result["confidence_score"] <= 0.35
+    assert result["advisory_rationale"].startswith("Insufficient evidence")

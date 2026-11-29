@@ -17,18 +17,24 @@ import {
 import { useApp } from "../context/AppContext";
 import { StatusBadge } from "../components/StatusBadge";
 import { CropLossAnalyzerCard } from "../components/CropLossAnalyzerCard";
-import { transitionClaim, evaluateParametricPayout } from "../services/api";
+import { fetchAllowedTransitions, evaluateParametricPayout } from "../services/api";
 
 // 10-State claim lifecycle state machine (compliant with PMFBY & backend ClaimStateMachine)
+// Offline fallback only: the live list comes from GET /claims/{id}/allowed-transitions, which
+// applies the backend state machine AND the caller's role. Kept in sync with state_machine.py.
 const ALLOWED_TRANSITIONS = {
   "Draft": ["Submitted"],
-  "Submitted": ["Evidence Validation", "Under Review", "Approved", "Rejected"],
-  "Evidence Validation": ["Assessment Pending", "Under Review", "Additional Evidence Requested", "Approved", "Rejected"],
-  "Assessment Pending": ["Under Review", "Additional Evidence Requested", "Approved", "Rejected"],
-  "Under Review": ["Approved", "Rejected", "Additional Evidence Requested", "Settlement Pending"],
-  "Additional Evidence Requested": ["Evidence Validation", "Under Review", "Rejected"],
-  "Approved": ["Settlement Pending", "Closed"],
+  "Submitted": ["Evidence Validation", "Evidence Verification", "Assessment Pending", "Under Review", "Approved", "Rejected"],
+  "Evidence Validation": ["Assessment Pending", "Under Review", "Field Survey Assigned", "Additional Evidence Requested", "Approved", "Rejected"],
+  "Evidence Verification": ["Assessment Pending", "Under Review", "Field Survey Assigned", "Additional Evidence Requested", "Approved", "Rejected"],
+  "Assessment Pending": ["Under Review", "Field Survey Assigned", "Additional Evidence Requested", "Approved", "Rejected"],
+  "Under Review": ["Approved", "Rejected", "Additional Evidence Requested", "Field Survey Assigned"],
+  "Additional Evidence Requested": ["Evidence Validation", "Evidence Verification", "Under Review", "Rejected"],
+  "Field Survey Assigned": ["Survey Completed", "Rejected"],
+  "Survey Completed": ["Approved", "Rejected", "Under Review"],
+  "Approved": ["Settlement Pending", "Settlement In Progress", "Closed"],
   "Settlement Pending": ["Settled", "Rejected"],
+  "Settlement In Progress": ["Settled", "Rejected"],
   "Settled": ["Closed"],
   "Rejected": ["Under Review", "Closed"],
   "Closed": []
@@ -178,9 +184,20 @@ export function ClaimReviewPage() {
     };
   }, [calcSumInsured, calcLossPct, calcDeductible]);
 
-  // Allowed transitions according to finite state machine
+  // Allowed transitions: ask the backend (graph + role), fall back to the local graph offline
   const currentStatus = claim?.status || "Under Review";
-  const nextAllowedStates = ALLOWED_TRANSITIONS[currentStatus] || [];
+  const [serverAllowed, setServerAllowed] = useState(null);
+  React.useEffect(() => {
+    let cancelled = false;
+    setServerAllowed(null);
+    if (backendConnected && claim?.backendId) {
+      fetchAllowedTransitions(claim.backendId)
+        .then((res) => { if (!cancelled) setServerAllowed(res.allowed_next_states || []); })
+        .catch(() => { if (!cancelled) setServerAllowed(null); });
+    }
+    return () => { cancelled = true; };
+  }, [claim?.backendId, currentStatus, backendConnected]);
+  const nextAllowedStates = serverAllowed ?? (ALLOWED_TRANSITIONS[currentStatus] || []);
 
   // Match crop profile
   const cropProfile = useMemo(() => {
@@ -202,20 +219,15 @@ export function ClaimReviewPage() {
         return;
       }
 
-      // Transition locally in AppContext
+      // Single authoritative call: the backend validates, computes the PMFBY payout on approval,
+      // and anchors a hash-chained ledger block. Failures surface in the catch below.
       const remarksText = reviewRemarks || `Officer verified evidence & authorized transition to ${targetStatus}`;
-      updateClaimStatus(claim.id, targetStatus, remarksText);
+      const updated = await updateClaimStatus(claim.id, targetStatus, remarksText);
 
-      // Attempt live sync with backend if online
-      if (backendConnected && claim.backendId) {
-        try {
-          await transitionClaim(claim.backendId, targetStatus, remarksText);
-        } catch (apiErr) {
-          console.warn("Backend API sync warning:", apiErr);
-        }
-      }
-
-      setActionSuccess(`Claim ${claim.id} successfully transitioned from "${currentStatus}" to "${targetStatus}". Hyperledger audit event anchored.`);
+      const payoutText = targetStatus === "Approved"
+        ? ` Approved payout: ₹${Number(updated?.approvedAmount || 0).toLocaleString("en-IN")} (PMFBY formula).`
+        : "";
+      setActionSuccess(`Claim ${claim.id} transitioned from "${currentStatus}" to "${targetStatus}"; ledger block anchored.${payoutText}`);
       setReviewRemarks("");
       setTimeout(() => setActionSuccess(null), 5000);
     } catch (err) {

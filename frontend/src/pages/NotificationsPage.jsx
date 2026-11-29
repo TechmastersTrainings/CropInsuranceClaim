@@ -1,12 +1,15 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Bell, CheckCheck, AlertTriangle, CheckCircle2, Info } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { markNotificationRead } from "../services/api";
 
 export function NotificationsPage() {
   const { notifications } = useApp();
   const [list, setList] = useState(notifications);
+  useEffect(() => setList(notifications), [notifications]);
 
-  const markAllAsRead = () => {
+  const markAllAsRead = async () => {
+    await Promise.allSettled(list.filter(n => !n.read).map(n => markNotificationRead(n.id)));
     setList(list.map(n => ({ ...n, read: true })));
   };
 
