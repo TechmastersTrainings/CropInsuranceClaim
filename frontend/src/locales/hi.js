@@ -35,7 +35,7 @@ export const hi = {
   state_approved: "स्वीकृत",
   state_rejected: "अस्वीकृत",
   state_settlement_pending: "भुगतान लंबित",
-  state_settled: "भुगतान संपन्न (डेमो)",
+  state_settled: "भुगतान संपन्न",
   state_closed: "बंद",
   
   action_save: "सहेजें",
@@ -52,7 +52,6 @@ export const hi = {
   action_refresh: "ताज़ा करें",
   
   ai_disclaimer: "मूल्यांकन परिणाम अधिकृत समीक्षा के अधीन एल्गोरिदमिक फसल स्थिति संकेत दर्शाते हैं। गोपनीय मॉडल विवरण सुरक्षित रूप से प्रबंधित हैं।",
-  demo_disclaimer: "प्रदर्शन मोड: दावा भुगतान और ब्लॉकचेन सत्यापन परीक्षण उद्देश्यों के लिए सिम्युलेटेड हैं।",
 
   // Voice Registration Wizard
   voice_tab_label: "आवाज़ से पंजीकरण",

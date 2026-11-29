@@ -35,7 +35,7 @@ export const kn = {
   state_approved: "ಅನುಮೋದಿಸಲಾಗಿದೆ",
   state_rejected: "ತಿರಸ್ಕರಿಸಲಾಗಿದೆ",
   state_settlement_pending: "ಪಾವತಿ ಬಾಕಿ",
-  state_settled: "ಪಾವತಿ ಪೂರ್ಣಗೊಂಡಿದೆ (ಡೆಮೊ)",
+  state_settled: "ಪಾವತಿ ಪೂರ್ಣಗೊಂಡಿದೆ",
   state_closed: "ಮುಕ್ತಾಯಗೊಂಡಿದೆ",
   
   action_save: "ಉಳಿಸಿ",
@@ -52,7 +52,6 @@ export const kn = {
   action_refresh: "ನವೀಕರಿಸಿ",
   
   ai_disclaimer: "ಮೌಲ್ಯಮಾಪನ ಫಲಿತಾಂಶಗಳು ಅಧಿಕೃತ ಪರಿಶೀಲನೆಗೆ ಒಳಪಟ್ಟಿರುವ ಬೆಳೆ ಪರಿಸ್ಥಿತಿ ಸೂಚಕಗಳಾಗಿವೆ. ಗೌಪ್ಯ ಎಐ ಮಾದರಿ ವಿವರಗಳನ್ನು ಸರ್ವರ್‌ನಲ್ಲಿ ಸುರಕ್ಷಿತವಾಗಿ ನಿರ್ವಹಿಸಲಾಗುತ್ತದೆ.",
-  demo_disclaimer: "ಡೆಮೊ ಮೋಡ್: ವಿಮಾ ಪರಿಹಾರ ವಿತರಣೆ ಮತ್ತು ಬ್ಲಾಕ್‌ಚೈನ್ ವಹಿವಾಟುಗಳು ಪರೀಕ್ಷೆಗಾಗಿ ಅನುಕರಿಸಲ್ಪಟ್ಟಿವೆ.",
 
   // Voice Registration Wizard
   voice_tab_label: "ಧ್ವನಿ ನೋಂದಣಿ",

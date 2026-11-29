@@ -1,4 +1,4 @@
-import React from "react";
+import React, { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { Header } from "./components/Header";
 import { Sidebar } from "./components/Sidebar";
@@ -6,35 +6,38 @@ import { Footer } from "./components/Footer";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { useApp } from "./context/useApp";
 
-// Pages
-import { LandingPage } from "./pages/LandingPage";
-import { WorkingProcedurePage } from "./pages/WorkingProcedurePage";
-import { AuthPage } from "./pages/AuthPage";
-import { FarmerDashboard } from "./pages/FarmerDashboard";
-import { FarmRegistryPage } from "./pages/FarmRegistryPage";
-import { FarmDetailsPage } from "./pages/FarmDetailsPage";
-import { CropRegistrationPage } from "./pages/CropRegistrationPage";
-import { PolicyListingPage } from "./pages/PolicyListingPage";
-import { PolicyDetailsPage } from "./pages/PolicyDetailsPage";
-import { InsuranceRelationshipsPage } from "./pages/InsuranceRelationshipsPage";
-import { ClaimSubmissionWizard } from "./pages/ClaimSubmissionWizard";
-import { EvidenceUploadPage } from "./pages/EvidenceUploadPage";
-import { ClaimTrackingPage } from "./pages/ClaimTrackingPage";
-import { ClaimDetailPage } from "./pages/ClaimDetailPage";
-import { AIAssessmentPage } from "./pages/AIAssessmentPage";
-import { IoTMonitoringPage } from "./pages/IoTMonitoringPage";
-import { DeviceManagementPage } from "./pages/DeviceManagementPage";
-import { BlockchainLedgerPage } from "./pages/BlockchainLedgerPage";
-import { InsurerDashboard } from "./pages/InsurerDashboard";
-import { ClaimReviewPage } from "./pages/ClaimReviewPage";
-import { AdminDashboard } from "./pages/AdminDashboard";
-import { CropConfigPage } from "./pages/CropConfigPage";
-import { PolicyConfigPage } from "./pages/PolicyConfigPage";
-import { UserManagementPage } from "./pages/UserManagementPage";
-import { NotificationsPage } from "./pages/NotificationsPage";
-import { AuditLogsPage } from "./pages/AuditLogsPage";
-import { SettingsPage } from "./pages/SettingsPage";
-import { SystemStatesPage } from "./pages/SystemStatesPage";
+// Pages are lazy-loaded so the initial bundle only carries the app shell.
+const lazyPage = (loader, name) =>
+  lazy(() => loader().then((module) => ({ default: module[name] })));
+
+const LandingPage = lazyPage(() => import("./pages/LandingPage"), "LandingPage");
+const WorkingProcedurePage = lazyPage(() => import("./pages/WorkingProcedurePage"), "WorkingProcedurePage");
+const AuthPage = lazyPage(() => import("./pages/AuthPage"), "AuthPage");
+const FarmerDashboard = lazyPage(() => import("./pages/FarmerDashboard"), "FarmerDashboard");
+const FarmRegistryPage = lazyPage(() => import("./pages/FarmRegistryPage"), "FarmRegistryPage");
+const FarmDetailsPage = lazyPage(() => import("./pages/FarmDetailsPage"), "FarmDetailsPage");
+const CropRegistrationPage = lazyPage(() => import("./pages/CropRegistrationPage"), "CropRegistrationPage");
+const PolicyListingPage = lazyPage(() => import("./pages/PolicyListingPage"), "PolicyListingPage");
+const PolicyDetailsPage = lazyPage(() => import("./pages/PolicyDetailsPage"), "PolicyDetailsPage");
+const InsuranceRelationshipsPage = lazyPage(() => import("./pages/InsuranceRelationshipsPage"), "InsuranceRelationshipsPage");
+const ClaimSubmissionWizard = lazyPage(() => import("./pages/ClaimSubmissionWizard"), "ClaimSubmissionWizard");
+const EvidenceUploadPage = lazyPage(() => import("./pages/EvidenceUploadPage"), "EvidenceUploadPage");
+const ClaimTrackingPage = lazyPage(() => import("./pages/ClaimTrackingPage"), "ClaimTrackingPage");
+const ClaimDetailPage = lazyPage(() => import("./pages/ClaimDetailPage"), "ClaimDetailPage");
+const AIAssessmentPage = lazyPage(() => import("./pages/AIAssessmentPage"), "AIAssessmentPage");
+const IoTMonitoringPage = lazyPage(() => import("./pages/IoTMonitoringPage"), "IoTMonitoringPage");
+const DeviceManagementPage = lazyPage(() => import("./pages/DeviceManagementPage"), "DeviceManagementPage");
+const BlockchainLedgerPage = lazyPage(() => import("./pages/BlockchainLedgerPage"), "BlockchainLedgerPage");
+const InsurerDashboard = lazyPage(() => import("./pages/InsurerDashboard"), "InsurerDashboard");
+const ClaimReviewPage = lazyPage(() => import("./pages/ClaimReviewPage"), "ClaimReviewPage");
+const AdminDashboard = lazyPage(() => import("./pages/AdminDashboard"), "AdminDashboard");
+const CropConfigPage = lazyPage(() => import("./pages/CropConfigPage"), "CropConfigPage");
+const PolicyConfigPage = lazyPage(() => import("./pages/PolicyConfigPage"), "PolicyConfigPage");
+const UserManagementPage = lazyPage(() => import("./pages/UserManagementPage"), "UserManagementPage");
+const NotificationsPage = lazyPage(() => import("./pages/NotificationsPage"), "NotificationsPage");
+const AuditLogsPage = lazyPage(() => import("./pages/AuditLogsPage"), "AuditLogsPage");
+const SettingsPage = lazyPage(() => import("./pages/SettingsPage"), "SettingsPage");
+const SystemStatesPage = lazyPage(() => import("./pages/SystemStatesPage"), "SystemStatesPage");
 
 function AppShell() {
   const { user } = useApp();
@@ -53,6 +56,7 @@ function AppShell() {
     <>
       <Header />
       <main style={{ flex: 1, minHeight: "calc(100vh - 140px)" }}>
+        <Suspense fallback={<div className="page-container">Loading page...</div>}>
         <Routes>
           {/* Public Homepage & Operational Guides */}
           <Route path="/" element={<LandingPage />} />
@@ -263,6 +267,7 @@ function AppShell() {
           {/* Catch-all */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </main>
       <Footer />
     </>

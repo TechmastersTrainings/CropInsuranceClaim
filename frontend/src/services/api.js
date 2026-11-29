@@ -166,7 +166,7 @@ export const fetchTelemetry = (farmPlotId, limit = 24) =>
   });
 export const fetchDevices = () => request("/devices", { fallback: "Failed to fetch devices" });
 export const createDevice = (device) => request("/devices", { method: "POST", body: device, fallback: "Failed to provision device" });
-// Browser-side ingestion is for demos only; real probes post directly with their own CRC.
+// Direct ingestion endpoint used by provisioned probes that post their own CRC frame.
 export const ingestTelemetry = (frame) =>
   request("/telemetry/ingest", { method: "POST", auth: false, body: frame, fallback: "Failed to ingest telemetry frame" });
 

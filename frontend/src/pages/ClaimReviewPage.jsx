@@ -19,26 +19,8 @@ import { StatusBadge } from "../components/StatusBadge";
 import { CropLossAnalyzerCard } from "../components/CropLossAnalyzerCard";
 import { fetchAllowedTransitions } from "../services/api";
 
-// 10-State claim lifecycle state machine (compliant with PMFBY & backend ClaimStateMachine)
-// Offline fallback only: the live list comes from GET /claims/{id}/allowed-transitions, which
-// applies the backend state machine AND the caller's role. Kept in sync with state_machine.py.
-const ALLOWED_TRANSITIONS = {
-  "Draft": ["Submitted"],
-  "Submitted": ["Evidence Validation", "Evidence Verification", "Assessment Pending", "Under Review", "Approved", "Rejected"],
-  "Evidence Validation": ["Assessment Pending", "Under Review", "Field Survey Assigned", "Additional Evidence Requested", "Approved", "Rejected"],
-  "Evidence Verification": ["Assessment Pending", "Under Review", "Field Survey Assigned", "Additional Evidence Requested", "Approved", "Rejected"],
-  "Assessment Pending": ["Under Review", "Field Survey Assigned", "Additional Evidence Requested", "Approved", "Rejected"],
-  "Under Review": ["Approved", "Rejected", "Additional Evidence Requested", "Field Survey Assigned"],
-  "Additional Evidence Requested": ["Evidence Validation", "Evidence Verification", "Under Review", "Rejected"],
-  "Field Survey Assigned": ["Survey Completed", "Rejected"],
-  "Survey Completed": ["Approved", "Rejected", "Under Review"],
-  "Approved": ["Settlement Pending", "Settlement In Progress", "Closed"],
-  "Settlement Pending": ["Settled", "Rejected"],
-  "Settlement In Progress": ["Settled", "Rejected"],
-  "Settled": ["Closed"],
-  "Rejected": ["Under Review", "Closed"],
-  "Closed": []
-};
+// Allowed transitions come only from GET /claims/{id}/allowed-transitions, which applies the
+// backend state machine and the caller's role. No client-side permission fallback is used.
 
 // Agronomic crop profiles for multi-crop parametric verification
 const CROP_AGRONOMIC_PROFILES = {
@@ -147,24 +129,38 @@ export function ClaimReviewPage() {
   const claim = claims.find(c => c.id === selectedClaimId) || claims[0];
 
   // Parametric Payout Calculator State
-  const [calcSumInsured, setCalcSumInsured] = useState(claim?.claimedAmount || 100000);
-  const [calcLossPct, setCalcLossPct] = useState(claim?.aiAssessment?.estimatedDamagePct || 65);
-  const [calcDeductible, setCalcDeductible] = useState(10);
+  const [calcSumInsured, setCalcSumInsured] = useState(
+    claim?.claimedAmount != null ? String(claim.claimedAmount) : ""
+  );
+  const [calcLossPct, setCalcLossPct] = useState(
+    claim?.aiAssessment?.estimatedDamagePct != null ? String(claim.aiAssessment.estimatedDamagePct) : ""
+  );
+  const [calcDeductible, setCalcDeductible] = useState("");
 
   // Reset the editable calculator when a different claim is selected. React's documented
   // render-phase adjustment pattern avoids an extra setState-in-effect render.
   const calcClaimIdRef = useRef(claim?.id);
   if (calcClaimIdRef.current !== claim?.id) {
     calcClaimIdRef.current = claim?.id;
-    setCalcSumInsured(claim?.claimedAmount || 100000);
-    setCalcLossPct(claim?.aiAssessment?.estimatedDamagePct || 65);
+    setCalcSumInsured(claim?.claimedAmount != null ? String(claim.claimedAmount) : "");
+    setCalcLossPct(
+      claim?.aiAssessment?.estimatedDamagePct != null ? String(claim.aiAssessment.estimatedDamagePct) : ""
+    );
   }
 
   // Real-time PMFBY parametric payout formula calculation
   const payoutCalculation = useMemo(() => {
+    const emptyResult = {
+      payoutPct: 0,
+      payoutAmount: 0,
+      isEligible: false,
+      note: "Enter sum insured, loss percentage and deductible to calculate."
+    };
+    if (calcSumInsured === "" || calcLossPct === "" || calcDeductible === "") return emptyResult;
+
     const sum = Number(calcSumInsured) || 0;
     const loss = Number(calcLossPct) || 0;
-    const ded = Number(calcDeductible) || 10;
+    const ded = Number(calcDeductible) || 0;
 
     if (loss <= ded) {
       return {
@@ -203,17 +199,17 @@ export function ClaimReviewPage() {
     return () => { cancelled = true; };
   }, [claim?.backendId, currentStatus, backendConnected]);
   const serverAllowed = allowedResult.backendId === claim?.backendId ? allowedResult.states : null;
-  const nextAllowedStates = serverAllowed ?? (ALLOWED_TRANSITIONS[currentStatus] || []);
+  const nextAllowedStates = serverAllowed || [];
 
   // Match crop profile
   const cropProfile = useMemo(() => {
-    if (!claim?.crop) return CROP_AGRONOMIC_PROFILES["Cotton"];
+    if (!claim?.crop) return null;
     for (const key of Object.keys(CROP_AGRONOMIC_PROFILES)) {
       if (claim.crop.toLowerCase().includes(key.toLowerCase()) || key.toLowerCase().includes(claim.crop.toLowerCase())) {
         return CROP_AGRONOMIC_PROFILES[key];
       }
     }
-    return CROP_AGRONOMIC_PROFILES["Cotton"];
+    return null;
   }, [claim?.crop]);
 
   const handleAction = async (targetStatus) => {
@@ -453,6 +449,7 @@ export function ClaimReviewPage() {
           />
 
           {/* Agronomic Multi-Crop Profile Card */}
+          {cropProfile ? (
           <div className="card">
             <div className="card-header">
               <h3 className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -506,6 +503,16 @@ export function ClaimReviewPage() {
               </div>
             </div>
           </div>
+          ) : (
+            <div className="card">
+              <div className="card-header">
+                <h3 className="card-title">Agronomic Rule Reference</h3>
+              </div>
+              <div style={{ textAlign: "center", padding: "28px 12px", color: "var(--text-muted)" }}>
+                No agronomic profile is available for crop "{claim.crop || "unknown"}". The backend loss engine is used for assessment.
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Right Column: Authorized Adjudication & Parametric Payout Calculator (Span 1) */}
@@ -602,7 +609,9 @@ export function ClaimReviewPage() {
 
               {nextAllowedStates.length === 0 ? (
                 <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", fontStyle: "italic" }}>
-                  Claim is in terminal state ({currentStatus}). No further transitions allowed.
+                  {serverAllowed
+                    ? `Claim is in terminal state (${currentStatus}). No further transitions allowed.`
+                    : "Allowed transitions are unavailable from the backend. No actions are enabled."}
                 </div>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

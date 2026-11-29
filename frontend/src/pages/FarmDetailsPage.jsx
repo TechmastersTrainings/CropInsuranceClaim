@@ -137,46 +137,22 @@ export function FarmDetailsPage() {
         </div>
       </div>
 
-      {/* Cadastral Visual Representation */}
       <div className="card" style={{ marginBottom: 24 }}>
         <div className="card-header">
-          <h3 className="card-title">Cadastral Boundary Map & Drone Survey Polygon</h3>
-          <span className="badge badge-draft">Geofence Verified</span>
+          <h3 className="card-title">Recorded Coordinates</h3>
+          <span className="badge badge-review">No boundary geometry</span>
         </div>
-        <div style={{
-          height: 220,
-          background: "#e8f5e9",
-          borderRadius: "var(--radius-sm)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          position: "relative",
-          overflow: "hidden",
-          border: "1px dashed var(--color-primary-light)"
-        }}>
-          {/* Simulated Satellite/Cadastral SVG Polygon */}
-          <svg width="100%" height="100%" style={{ position: "absolute", inset: 0 }}>
-            <polygon
-              points="120,40 450,25 680,180 320,200"
-              fill="rgba(46, 125, 50, 0.25)"
-              stroke="var(--color-primary)"
-              strokeWidth="2.5"
-            />
-            <circle cx="390" cy="110" r="6" fill="var(--color-accent-amber)" />
-            <text x="405" y="115" fill="var(--color-primary)" fontSize="12" fontWeight="600">
-              Sensor Node ESP-001 (Center Field)
-            </text>
-          </svg>
-          <div style={{
-            position: "absolute",
-            bottom: 12,
-            left: 16,
-            background: "rgba(255,255,255,0.9)",
-            padding: "6px 12px",
-            borderRadius: "var(--radius-sm)",
-            fontSize: "0.78rem"
-          }}>
-            Survey Coordinates: Lat {farm.latitude}°N, Long {farm.longitude}°E | Accuracy: ±1.2m
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: "0.88rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <span style={{ color: "var(--text-muted)" }}>Latitude:</span>
+            <strong>{farm.latitude != null ? farm.latitude : "Not recorded"}</strong>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <span style={{ color: "var(--text-muted)" }}>Longitude:</span>
+            <strong>{farm.longitude != null ? farm.longitude : "Not recorded"}</strong>
+          </div>
+          <div style={{ color: "var(--text-muted)" }}>
+            Boundary polygons and survey accuracy are not provided by the backend.
           </div>
         </div>
       </div>

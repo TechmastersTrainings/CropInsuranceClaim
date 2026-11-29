@@ -37,7 +37,7 @@ export const en = {
   state_approved: "Approved",
   state_rejected: "Rejected",
   state_settlement_pending: "Settlement Pending",
-  state_settled: "Settled (Simulated)",
+  state_settled: "Settled",
   state_closed: "Closed",
   
   // Common Actions

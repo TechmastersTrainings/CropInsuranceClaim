@@ -48,7 +48,7 @@ export function AdminDashboard() {
           icon={Layers}
           label="Ledger Blocks Committed"
           value={ledger.length > 0 ? `#${ledger[0]?.blockNumber}` : "#0"}
-          trend="Hyperledger Fabric Testnet"
+          trend="Backend ledger"
           trendType="positive"
         />
       </div>
