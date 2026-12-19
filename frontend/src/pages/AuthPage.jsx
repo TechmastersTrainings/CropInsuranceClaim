@@ -14,7 +14,20 @@ import { useApp } from "../context/useApp";
 import { useLocale } from "../locales/useLocale";
 import { loginUser, registerUser } from "../services/api";
 import { VoiceRegistrationWizard } from "../components/VoiceRegistrationWizard";
+import { VoiceLoginWizard } from "../components/VoiceLoginWizard";
 import { speakPrompt } from "../utils/voiceParser";
+
+const FALLBACK_CROP_OPTIONS = [
+  "Cotton",
+  "Paddy (Rice)",
+  "Maize",
+  "Soybean",
+  "Wheat",
+  "Pulses",
+  "Sugarcane",
+  "Vegetables",
+  "Fruits"
+];
 
 const ROLE_METADATA = {
   FARMER: {
@@ -58,7 +71,7 @@ const ROLE_METADATA = {
 export function AuthPage() {
   const { targetRole } = useParams();
   const navigate = useNavigate();
-  const { loginUserSession, registerUserSession, addFarm } = useApp();
+  const { loginUserSession, registerUserSession, addFarm, crops } = useApp();
   const { lang, t } = useLocale();
 
   // Normalize target role from URL or default to FARMER
@@ -194,6 +207,26 @@ export function AuthPage() {
       // 2. Authenticate to acquire real JWT token
       const loginRes = await loginUser(email, password);
 
+      // 3. Persist the farmer's initial land plot if provided
+      if (activeRole === "FARMER" && farmerSurvey && parseFloat(farmerAcres) > 0) {
+        try {
+          await addFarm({
+            name: `${farmerVillage || farmerDistrict || "Primary"} Plot`,
+            surveyNo: farmerSurvey,
+            area: farmerAcres,
+            village: farmerVillage,
+            taluk: farmerVillage,
+            district: farmerDistrict,
+            state: farmerState,
+            soilType: "",
+            irrigation: "",
+            activeCrop: farmerCrop
+          });
+        } catch (farmErr) {
+          console.warn("Account registered, but initial plot could not be saved:", farmErr);
+        }
+      }
+
       const userData = {
         id: newUserRes.id || loginRes.user?.id,
         name: newUserRes.full_name,
@@ -250,18 +283,22 @@ export function AuthPage() {
       await loginUser(voiceData.phone, voiceData.pin);
 
       // Persist the farmer's spoken plot directly into the farm registry
-      await addFarm({
-        name: `${voiceData.farmerVillage || voiceData.farmerDistrict} Plot`,
-        surveyNo: voiceData.farmerSurvey,
-        area: voiceData.farmerAcres,
-        village: voiceData.farmerVillage,
-        taluk: voiceData.farmerVillage,
-        district: voiceData.farmerDistrict,
-        state: voiceData.farmerState,
-        soilType: "",
-        irrigation: "",
-        activeCrop: voiceData.farmerCrop
-      });
+      try {
+        await addFarm({
+          name: `${voiceData.farmerVillage || voiceData.farmerDistrict} Plot`,
+          surveyNo: voiceData.farmerSurvey,
+          area: voiceData.farmerAcres,
+          village: voiceData.farmerVillage,
+          taluk: voiceData.farmerVillage,
+          district: voiceData.farmerDistrict,
+          state: voiceData.farmerState,
+          soilType: "",
+          irrigation: "",
+          activeCrop: voiceData.farmerCrop
+        });
+      } catch (farmErr) {
+        console.warn("Voice account registered, but initial plot could not be saved:", farmErr);
+      }
 
       const userData = {
         id: newUserRes.id,
@@ -298,6 +335,52 @@ export function AuthPage() {
     }
   };
 
+  const handleVoiceLoginComplete = async ({ phone: spokenPhone, pin: spokenPin }) => {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setLoading(true);
+
+    try {
+      const res = await loginUser(spokenPhone, spokenPin);
+      const serverUser = res.user;
+      if (!serverUser?.role) {
+        throw new Error("The server did not return a user role. Sign in was not completed.");
+      }
+      const loggedUser = {
+        id: serverUser.id,
+        name: serverUser.full_name,
+        email: serverUser.email,
+        role: serverUser.role,
+        phone: serverUser.phone || "",
+        state: serverUser.state || "",
+        district: serverUser.district || "",
+        aadhaarMasked: serverUser.aadhaar_masked || ""
+      };
+      const serverRole = String(serverUser.role).toUpperCase();
+      loginUserSession(loggedUser, serverRole);
+
+      const welcomeMsg =
+        lang === "hi"
+          ? `लॉगिन सफल! स्वागत है ${loggedUser.name}।`
+          : lang === "kn"
+            ? `ಲಾಗಿನ್ ಯಶಸ್ವಿಯಾಗಿದೆ! ಸ್ವಾಗತ ${loggedUser.name}.`
+            : `Welcome back, ${loggedUser.name}!`;
+      setSuccessMessage(welcomeMsg);
+      speakPrompt(welcomeMsg, lang);
+
+      setTimeout(() => {
+        if (serverRole === "FARMER") navigate("/farmer-dashboard");
+        else if (serverRole === "INSURER") navigate("/claim-reviews");
+        else if (serverRole === "ADMIN") navigate("/admin-dashboard");
+        else navigate("/blockchain");
+      }, 700);
+    } catch (err) {
+      setErrorMessage(err.message || "Voice sign in failed. Check your mobile number and PIN.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="page-container" style={{ maxWidth: 900, padding: "30px 16px" }}>
       {/* Role Selection Tabs */}
@@ -324,7 +407,7 @@ export function AuthPage() {
                 type="button"
                 onClick={() => {
                   setManualRole(meta.key);
-                  if (meta.key !== "FARMER" && authMode === "voice") {
+                  if (meta.key !== "FARMER" && authMode !== "login") {
                     setAuthMode("login");
                   }
                   setErrorMessage(null);
@@ -404,7 +487,7 @@ export function AuthPage() {
         {/* Tab Switcher: Sign In vs Register vs Voice Registration */}
         <div style={{
           display: "grid",
-          gridTemplateColumns: activeRole === "FARMER" ? "1fr 1fr 1fr" : "1fr 1fr",
+          gridTemplateColumns: activeRole === "FARMER" ? "1fr 1fr 1fr" : "1fr",
           background: "var(--bg-subtle)",
           padding: 4,
           borderRadius: "var(--radius-sm)",
@@ -421,31 +504,33 @@ export function AuthPage() {
               fontWeight: 700,
               fontSize: "0.86rem",
               cursor: "pointer",
-              background: authMode === "login" ? "var(--bg-surface)" : "transparent",
-              color: authMode === "login" ? "var(--color-primary)" : "var(--text-muted)",
-              boxShadow: authMode === "login" ? "var(--shadow-xs)" : "none"
+              background: authMode === "login" || authMode === "voice-login" ? "var(--bg-surface)" : "transparent",
+              color: authMode === "login" || authMode === "voice-login" ? "var(--color-primary)" : "var(--text-muted)",
+              boxShadow: authMode === "login" || authMode === "voice-login" ? "var(--shadow-xs)" : "none"
             }}
           >
             Sign In to {activeMeta.title.split(" ")[0]}
           </button>
 
-          <button
-            type="button"
-            onClick={() => { setAuthMode("register"); setErrorMessage(null); setSuccessMessage(null); }}
-            style={{
-              padding: "10px 12px",
-              borderRadius: "var(--radius-sm)",
-              border: "none",
-              fontWeight: 700,
-              fontSize: "0.86rem",
-              cursor: "pointer",
-              background: authMode === "register" ? "var(--bg-surface)" : "transparent",
-              color: authMode === "register" ? "var(--color-primary)" : "var(--text-muted)",
-              boxShadow: authMode === "register" ? "var(--shadow-xs)" : "none"
-            }}
-          >
-            Register New {activeMeta.title.split(" ")[0]}
-          </button>
+          {activeRole === "FARMER" && (
+            <button
+              type="button"
+              onClick={() => { setAuthMode("register"); setErrorMessage(null); setSuccessMessage(null); }}
+              style={{
+                padding: "10px 12px",
+                borderRadius: "var(--radius-sm)",
+                border: "none",
+                fontWeight: 700,
+                fontSize: "0.86rem",
+                cursor: "pointer",
+                background: authMode === "register" ? "var(--bg-surface)" : "transparent",
+                color: authMode === "register" ? "var(--color-primary)" : "var(--text-muted)",
+                boxShadow: authMode === "register" ? "var(--shadow-xs)" : "none"
+              }}
+            >
+              Register New {activeMeta.title.split(" ")[0]}
+            </button>
+          )}
 
           {activeRole === "FARMER" && (
             <button
@@ -473,8 +558,22 @@ export function AuthPage() {
           )}
         </div>
 
+        {activeRole !== "FARMER" && (
+          <div style={{
+            padding: "10px 14px",
+            marginBottom: 18,
+            borderRadius: "var(--radius-sm)",
+            background: "var(--bg-subtle)",
+            border: "1px solid var(--border-light)",
+            fontSize: "0.8rem",
+            color: "var(--text-muted)"
+          }}>
+            Institutional {activeMeta.title.split(" ")[0].toLowerCase()} accounts are provisioned by a system administrator. Sign in with your issued credentials.
+          </div>
+        )}
+
         {/* Accessible Voice CTA Banner for Non-Literate Farmers */}
-        {activeRole === "FARMER" && authMode !== "voice" && (
+        {activeRole === "FARMER" && authMode !== "voice" && authMode !== "voice-login" && (
           <div style={{
             display: "flex",
             alignItems: "center",
@@ -603,6 +702,22 @@ export function AuthPage() {
               <span>{loading ? "Authenticating..." : `Authenticate as ${activeMeta.title.split(" ")[0]}`}</span>
               <ArrowRight size={16} />
             </button>
+
+            {activeRole === "FARMER" && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ width: "100%", marginTop: 10, justifyContent: "center" }}
+                onClick={() => {
+                  setAuthMode("voice-login");
+                  setErrorMessage(null);
+                  setSuccessMessage(null);
+                }}
+              >
+                <Mic size={16} />
+                <span>{t("voice_login_btn")}</span>
+              </button>
+            )}
           </form>
         )}
 
@@ -719,13 +834,9 @@ export function AuthPage() {
                       required
                     >
                       <option value="">-- Select Cultivated Crop --</option>
-                      {crops.length === 0 ? (
-                        <option value="" disabled>No crops in registry yet</option>
-                      ) : (
-                        crops.map((c) => (
-                          <option key={c.id} value={c.name}>{c.name}{c.season ? ` (${c.season})` : ""}</option>
-                        ))
-                      )}
+                      {(crops.length > 0 ? crops.map((c) => ({ key: c.id, label: `${c.name}${c.season ? ` (${c.season})` : ""}`, value: c.name })) : FALLBACK_CROP_OPTIONS.map((name) => ({ key: name, label: name, value: name }))).map((c) => (
+                        <option key={c.key} value={c.value}>{c.label}</option>
+                      ))}
                     </select>
                   </div>
 
@@ -950,6 +1061,20 @@ export function AuthPage() {
             onComplete={handleVoiceRegistrationComplete}
             onCancel={() => {
               setAuthMode("register");
+              setErrorMessage(null);
+            }}
+            isSubmitting={loading}
+          />
+        )}
+
+        {/* ------------------------------------------------------------- */}
+        {/* VIEW 4: VOICE-GUIDED FARMER SIGN IN WIZARD */}
+        {/* ------------------------------------------------------------- */}
+        {activeRole === "FARMER" && authMode === "voice-login" && (
+          <VoiceLoginWizard
+            onComplete={handleVoiceLoginComplete}
+            onCancel={() => {
+              setAuthMode("login");
               setErrorMessage(null);
             }}
             isSubmitting={loading}

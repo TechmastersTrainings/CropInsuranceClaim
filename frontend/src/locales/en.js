@@ -104,5 +104,14 @@ export const en = {
   voice_mic_level: "Microphone capturing audio — speak now",
   voice_stt_network: "Speech recognition service could not be reached (error: network). Check internet connectivity or try a regular Chrome tab; you can also tap or type below.",
   voice_no_hardware: "No working microphone found on this device. Connect a microphone or tap/type your answer below.",
-  voice_advancing: "Saved! Moving to the next question..."
+  voice_advancing: "Saved! Moving to the next question...",
+  voice_login_btn: "Sign In by Voice (Mobile & PIN)",
+  voice_login_subtitle: "Prefer speaking instead of typing? Sign in with your 10-digit mobile number and 6-digit PIN.",
+  voice_login_step1_title: "Spoken Mobile Number",
+  voice_login_step1_prompt: "Step 1. Tap the microphone and speak your registered 10 digit mobile number.",
+  voice_login_step2_title: "Spoken Voice PIN / Password",
+  voice_login_step2_prompt: "Step 2. Speak your 6 digit secret PIN number to sign in.",
+  voice_login_submit: "Verify & Sign In",
+  voice_login_signing_in: "Signing In...",
+  voice_login_pin_short: "Please speak or enter at least 6 characters for your PIN or password."
 };
