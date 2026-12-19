@@ -11,7 +11,7 @@ export function SystemStatesPage() {
         <div>
           <h1 className="page-title">
             <AlertTriangle size={28} />
-            <span>Screen 25: System Diagnostics & View States</span>
+            <span>System Diagnostics & View States</span>
           </h1>
           <p className="page-subtitle">
             Reference view states used across the platform: loading, empty, unauthorized, not found and backend error.

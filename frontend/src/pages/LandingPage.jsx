@@ -5,13 +5,16 @@ import {
   Radio,
   Layers,
   ArrowRight,
-  Clock,
-  Calculator
+  Calculator,
+  Mic,
+  Sprout,
+  ShieldCheck,
+  Building2,
 } from "lucide-react";
 import { useApp } from "../context/useApp";
 
 export function LandingPage() {
-  const { user } = useApp();
+  const { user, crops, policies } = useApp();
   const navigate = useNavigate();
 
   const handleFarmerAction = () => {
@@ -38,375 +41,251 @@ export function LandingPage() {
     }
   };
 
+  const roleCards = [
+    {
+      role: "FARMER",
+      path: "/farmer-dashboard",
+      icon: Sprout,
+      accent: "var(--color-primary)",
+      soft: "var(--color-primary-soft)",
+      title: "Farmer",
+      summary: "Register land plots, enroll in policies, upload field photos, and track claim payouts.",
+      cta: user?.role?.toUpperCase() === "FARMER" ? "Open Workspace" : "Farmer Sign In / Register",
+    },
+    {
+      role: "INSURER",
+      path: "/claim-reviews",
+      icon: ShieldCheck,
+      accent: "var(--color-accent-amber)",
+      soft: "var(--color-amber-soft)",
+      title: "Insurance Officer",
+      summary: "Review sensor telemetry, AI loss estimates, and approve or reject parametric claims.",
+      cta: user?.role?.toUpperCase() === "INSURER" ? "Open Reviews" : "Officer Sign In",
+    },
+    {
+      role: "ADMIN",
+      path: "/admin-dashboard",
+      icon: Building2,
+      accent: "var(--color-info)",
+      soft: "var(--color-info-soft)",
+      title: "Administrator",
+      summary: "Manage crops, policy triggers, IoT devices, and user accounts.",
+      cta: user?.role?.toUpperCase() === "ADMIN" ? "Open Console" : "Admin Sign In",
+    },
+    {
+      role: "AUDITOR",
+      path: "/blockchain",
+      icon: Layers,
+      accent: "var(--color-blockchain)",
+      soft: "var(--color-blockchain-soft)",
+      title: "Auditor",
+      summary: "Inspect immutable claim blocks, verify hash chains, and audit system logs.",
+      cta: user?.role?.toUpperCase() === "AUDITOR" ? "Open Ledger" : "Auditor Sign In",
+    },
+  ];
+
   return (
-    <div style={{ background: "var(--bg-app)", minHeight: "100vh" }}>
-      {/* Hero Section */}
+    <div style={{ background: "var(--bg-app)" }}>
+      {/* Hero */}
       <section style={{
         background: "linear-gradient(180deg, #eef7ee 0%, var(--bg-app) 100%)",
-        padding: "60px 24px 48px",
-        borderBottom: "1px solid var(--border-light)"
+        padding: "36px 16px 32px",
+        borderBottom: "1px solid var(--border-light)",
       }}>
-        <div style={{ maxWidth: 1200, margin: "0 auto", textAlign: "center" }}>
-          {/* Trust Pill */}
-          <div style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 8,
-            padding: "6px 16px",
-            background: "#ffffff",
-            borderRadius: "var(--radius-pill)",
-            boxShadow: "var(--shadow-sm)",
-            border: "1px solid var(--border-light)",
-            marginBottom: 24,
-            fontSize: "0.85rem",
-            color: "var(--color-primary)",
-            fontWeight: 600
-          }}>
-            <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#2e7d32", display: "inline-block" }} />
-            <span>AI + In-Situ IoT + Hyperledger Fabric Blockchain | PMFBY Compliant</span>
-          </div>
-
+        <div style={{ maxWidth: 960, margin: "0 auto", textAlign: "center" }}>
           <h1 style={{
-            fontSize: "clamp(2rem, 4vw, 3.25rem)",
+            fontSize: "clamp(1.75rem, 4.5vw, 3rem)",
             fontWeight: 800,
             color: "var(--color-primary)",
             lineHeight: 1.15,
-            letterSpacing: "-0.02em",
-            maxWidth: 950,
-            margin: "0 auto 20px"
+            letterSpacing: "-0.025em",
+            margin: "0 auto 14px",
           }}>
-            Real-Time Parametric Crop Insurance Claim Automation & Adjudication
+            Automated Crop Insurance Claims
           </h1>
 
           <p style={{
-            fontSize: "1.1rem",
+            fontSize: "clamp(0.95rem, 2vw, 1.1rem)",
             color: "var(--text-muted)",
-            lineHeight: 1.6,
-            maxWidth: 780,
-            margin: "0 auto 32px"
+            lineHeight: 1.55,
+            maxWidth: 640,
+            margin: "0 auto 24px",
           }}>
-            Eliminating delayed crop insurance payouts for farmers through continuous in-situ soil & weather telemetry, edge AI damage screening, PMFBY parametric payout formulas, and immutable blockchain smart contract execution.
+            Register your farm, stream field sensor readings, file geotagged claims by text or voice, and track transparent payouts.
           </p>
 
-          {/* Action Buttons */}
-          <div style={{ display: "flex", gap: 14, justifyContent: "center", flexWrap: "wrap", marginBottom: 48 }}>
+          <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap", marginBottom: 28 }}>
             <button
               type="button"
               className="btn btn-primary"
-              style={{ padding: "12px 24px", fontSize: "0.95rem" }}
+              style={{ padding: "12px 20px" }}
               onClick={handleFarmerAction}
             >
-              <span>🌾 {user ? "Submit Crop Claim" : "File Crop Claim (Farmer Login)"}</span>
-              <ArrowRight size={18} />
+              <span>{user ? "Submit Crop Claim" : "Farmer Sign In / Voice Register"}</span>
+              <ArrowRight size={17} />
             </button>
 
             <button
               type="button"
               className="btn btn-secondary"
-              style={{ padding: "12px 24px", fontSize: "0.95rem" }}
+              style={{ padding: "12px 20px" }}
               onClick={handleInsurerAction}
             >
-              <span>⚖️ {user ? "Claim Adjudication" : "Officer Portal (Insurer Login)"}</span>
+              <span>{user ? "Review Claims" : "Officer Portal"}</span>
             </button>
 
             <Link
-              to="/working-procedure"
+              to="/policies"
               className="btn btn-secondary"
-              style={{ padding: "12px 24px", fontSize: "0.95rem" }}
+              style={{ padding: "12px 20px" }}
             >
-              <span>📖 Operating Guide</span>
+              <span>Browse Policies</span>
             </Link>
+          </div>
 
-            {!user && (
-              <Link
-                to="/auth"
-                className="btn btn-secondary"
-                style={{ padding: "12px 24px", fontSize: "0.95rem" }}
+          {/* Live Platform Capabilities */}
+          <div className="grid-4" style={{ maxWidth: 900, margin: "0 auto", textAlign: "left" }}>
+            <div className="card" style={{ padding: "14px 16px" }}>
+              <div style={{ fontSize: "1.25rem", fontWeight: 800, color: "var(--color-primary)" }}>
+                {crops.length > 0 ? `${crops.length} Crops` : "Multi-Crop"}
+              </div>
+              <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", fontWeight: 600 }}>
+                Agronomic Trigger Profiles
+              </div>
+            </div>
+
+            <div className="card" style={{ padding: "14px 16px" }}>
+              <div style={{ fontSize: "1.25rem", fontWeight: 800, color: "var(--color-primary)" }}>
+                {policies.length > 0 ? `${policies.length} Policies` : "Parametric"}
+              </div>
+              <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", fontWeight: 600 }}>
+                Active Insurance Plans
+              </div>
+            </div>
+
+            <div className="card" style={{ padding: "14px 16px" }}>
+              <div style={{ fontSize: "1.25rem", fontWeight: 800, color: "var(--color-primary)", display: "flex", alignItems: "center", gap: 6 }}>
+                <Mic size={18} /> EN / HI / KN
+              </div>
+              <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", fontWeight: 600 }}>
+                Voice Registration &amp; Login
+              </div>
+            </div>
+
+            <div className="card" style={{ padding: "14px 16px" }}>
+              <div style={{ fontSize: "1.25rem", fontWeight: 800, color: "var(--color-blockchain)" }}>
+                SHA-256
+              </div>
+              <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", fontWeight: 600 }}>
+                Tamper-Evident Audit Chain
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Role Portals */}
+      <section className="page-container" style={{ paddingTop: 32, paddingBottom: 32 }}>
+        <div style={{ marginBottom: 20 }}>
+          <h2 style={{ fontSize: "clamp(1.25rem, 3vw, 1.6rem)", fontWeight: 800, color: "var(--text-main)" }}>
+            Access Portals
+          </h2>
+          <p style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>
+            Choose your role to enter your workspace.
+          </p>
+        </div>
+
+        <div className="grid-4">
+          {roleCards.map((item) => {
+            const Icon = item.icon;
+            return (
+              <div
+                key={item.role}
+                className="card"
+                style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 14, borderTop: `4px solid ${item.accent}` }}
               >
-                <span>🔐 Sign In / Register</span>
-              </Link>
-            )}
-          </div>
+                <div>
+                  <div style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: "var(--radius-sm)",
+                    background: item.soft,
+                    color: item.accent,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    marginBottom: 10,
+                  }}>
+                    <Icon size={20} />
+                  </div>
+                  <h3 style={{ fontSize: "1.08rem", fontWeight: 700, marginBottom: 6 }}>{item.title}</h3>
+                  <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", lineHeight: 1.5 }}>{item.summary}</p>
+                </div>
 
-          {/* Metrics Ticker */}
-          <div style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-            gap: 16,
-            maxWidth: 1000,
-            margin: "0 auto"
-          }}>
-            <div className="card" style={{ padding: "16px 20px", textAlign: "center" }}>
-              <div style={{ fontSize: "1.75rem", fontWeight: 800, color: "var(--color-primary)" }}>₹2.8Cr+</div>
-              <div style={{ fontSize: "0.8rem", color: "var(--text-muted)", fontWeight: 600 }}>Parametric Payouts Settled</div>
-            </div>
-
-            <div className="card" style={{ padding: "16px 20px", textAlign: "center" }}>
-              <div style={{ fontSize: "1.75rem", fontWeight: 800, color: "var(--color-primary)" }}>9 Crops</div>
-              <div style={{ fontSize: "0.8rem", color: "var(--text-muted)", fontWeight: 600 }}>Agronomic Rules & Thresholds</div>
-            </div>
-
-            <div className="card" style={{ padding: "16px 20px", textAlign: "center" }}>
-              <div style={{ fontSize: "1.75rem", fontWeight: 800, color: "var(--color-primary)" }}>10-State FSM</div>
-              <div style={{ fontSize: "0.8rem", color: "var(--text-muted)", fontWeight: 600 }}>Strict Lifecycle Governance</div>
-            </div>
-
-            <div className="card" style={{ padding: "16px 20px", textAlign: "center" }}>
-              <div style={{ fontSize: "1.75rem", fontWeight: 800, color: "var(--color-blockchain)" }}>100%</div>
-              <div style={{ fontSize: "0.8rem", color: "var(--text-muted)", fontWeight: 600 }}>Fabric Cryptographic Audit</div>
-            </div>
-          </div>
+                <button
+                  type="button"
+                  className={item.role === "FARMER" ? "btn btn-primary" : "btn btn-secondary"}
+                  style={{ width: "100%", justifyContent: "center" }}
+                  onClick={() => handleRoleCard(item.role, item.path)}
+                >
+                  <span>{item.cta}</span>
+                  <ArrowRight size={15} />
+                </button>
+              </div>
+            );
+          })}
         </div>
       </section>
 
-      {/* 4 User Personas Section */}
-      <section style={{ maxWidth: 1200, margin: "0 auto", padding: "60px 24px" }}>
-        <div style={{ textAlign: "center", marginBottom: 40 }}>
-          <h2 style={{ fontSize: "1.85rem", fontWeight: 700, color: "var(--text-main)", marginBottom: 10 }}>
-            Unified Platform Tailored for All 4 Personas
-          </h2>
-          <p style={{ color: "var(--text-muted)", fontSize: "0.95rem", maxWidth: 650, margin: "0 auto" }}>
-            Role-based interfaces designed for the specific business workflows of farmers, insurers, administrators, and regulatory auditors.
-          </p>
-        </div>
-
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 24 }}>
-          {/* Farmer Card */}
-          <div className="card" style={{ display: "flex", flexDirection: "column", height: "100%", borderTop: "4px solid var(--color-primary)" }}>
-            <div style={{ fontSize: "2rem", marginBottom: 10 }}>🌾</div>
-            <h3 style={{ fontSize: "1.2rem", fontWeight: 700, marginBottom: 8 }}>Farmer (Producer)</h3>
-            <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", flex: 1, lineHeight: 1.5 }}>
-              Register farm plots, link in-situ IoT nodes, enroll in PMFBY policies, and submit geotagged claims with transparent real-time state tracking.
-            </p>
-            <ul style={{ fontSize: "0.8rem", color: "var(--text-main)", paddingLeft: 18, margin: "12px 0 16px", lineHeight: 1.6 }}>
-              <li>Instant Geotagged Photo Upload</li>
-              <li>Multi-Crop Season Management</li>
-              <li>Live 10-State Lifecycle Tracker</li>
-            </ul>
-            <button
-              type="button"
-              className="btn btn-primary"
-              style={{ width: "100%", justifyContent: "center" }}
-              onClick={() => handleRoleCard("FARMER", "/farmer-dashboard")}
-            >
-              {user && user.role?.toUpperCase() === "FARMER" ? "Open Farmer Workspace →" : "Sign In / Register as Farmer →"}
-            </button>
-          </div>
-
-          {/* Insurer Card */}
-          <div className="card" style={{ display: "flex", flexDirection: "column", height: "100%", borderTop: "4px solid var(--color-accent-amber)" }}>
-            <div style={{ fontSize: "2rem", marginBottom: 10 }}>⚖️</div>
-            <h3 style={{ fontSize: "1.2rem", fontWeight: 700, marginBottom: 8 }}>Insurance Officer</h3>
-            <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", flex: 1, lineHeight: 1.5 }}>
-              Triangulate claims against sensor telemetry and IMD rainfall, review AI condition assessments, calculate parametric payouts, and authorize state changes.
-            </p>
-            <ul style={{ fontSize: "0.8rem", color: "var(--text-main)", paddingLeft: 18, margin: "12px 0 16px", lineHeight: 1.6 }}>
-              <li>Multi-Source Evidence Triangulation</li>
-              <li>PMFBY Parametric Calculator</li>
-              <li>FSM State Transition Authority</li>
-            </ul>
-            <button
-              type="button"
-              className="btn btn-primary"
-              style={{ width: "100%", justifyContent: "center", background: "var(--color-primary-light)", borderColor: "var(--color-primary-light)" }}
-              onClick={() => handleRoleCard("INSURER", "/claim-reviews")}
-            >
-              {user && user.role?.toUpperCase() === "INSURER" ? "Open Adjudication Portal →" : "Sign In as Insurance Officer →"}
-            </button>
-          </div>
-
-          {/* Admin Card */}
-          <div className="card" style={{ display: "flex", flexDirection: "column", height: "100%", borderTop: "4px solid var(--color-info)" }}>
-            <div style={{ fontSize: "2rem", marginBottom: 10 }}>⚙️</div>
-            <h3 style={{ fontSize: "1.2rem", fontWeight: 700, marginBottom: 8 }}>System Administrator</h3>
-            <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", flex: 1, lineHeight: 1.5 }}>
-              Maintain system invariants, configure crop agronomic parameters, manage sensor device registries, provision users, and monitor system health.
-            </p>
-            <ul style={{ fontSize: "0.8rem", color: "var(--text-main)", paddingLeft: 18, margin: "12px 0 16px", lineHeight: 1.6 }}>
-              <li>9-Crop Agronomic Rule Tuning</li>
-              <li>ESP32 Device Fleet Health</li>
-              <li>Centralized RBAC Governance</li>
-            </ul>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ width: "100%", justifyContent: "center" }}
-              onClick={() => handleRoleCard("ADMIN", "/admin-dashboard")}
-            >
-              {user && user.role?.toUpperCase() === "ADMIN" ? "Open Admin Console →" : "Sign In as Administrator →"}
-            </button>
-          </div>
-
-          {/* Auditor Card */}
-          <div className="card" style={{ display: "flex", flexDirection: "column", height: "100%", borderTop: "4px solid var(--color-blockchain)" }}>
-            <div style={{ fontSize: "2rem", marginBottom: 10 }}>🔍</div>
-            <h3 style={{ fontSize: "1.2rem", fontWeight: 700, marginBottom: 8 }}>Auditor / Regulator</h3>
-            <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", flex: 1, lineHeight: 1.5 }}>
-              Audit immutable Hyperledger Fabric blocks, verify sensor telemetry Merkle tree proofs, run tamper detection tests, and trace historical decisions.
-            </p>
-            <ul style={{ fontSize: "0.8rem", color: "var(--text-main)", paddingLeft: 18, margin: "12px 0 16px", lineHeight: 1.6 }}>
-              <li>Hyperledger Fabric Explorer</li>
-              <li>Cryptographic Tamper Detection</li>
-              <li>Section 25 IP Protected Auditing</li>
-            </ul>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ width: "100%", justifyContent: "center", color: "var(--color-blockchain)", borderColor: "var(--color-blockchain)" }}
-              onClick={() => handleRoleCard("AUDITOR", "/blockchain")}
-            >
-              {user && user.role?.toUpperCase() === "AUDITOR" ? "Open Audit Console →" : "Sign In as Govt. Auditor →"}
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* 4-Step Working Procedure Section */}
-      <section style={{ background: "var(--bg-surface)", borderTop: "1px solid var(--border-light)", borderBottom: "1px solid var(--border-light)", padding: "60px 24px" }}>
-        <div style={{ maxWidth: 1200, margin: "0 auto" }}>
-          <div style={{ textAlign: "center", marginBottom: 40 }}>
-            <div style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--color-primary)", fontWeight: 700, fontSize: "0.85rem", textTransform: "uppercase", marginBottom: 8 }}>
-              <Clock size={16} />
-              <span>Operational Blueprint</span>
-            </div>
-            <h2 style={{ fontSize: "1.85rem", fontWeight: 700, color: "var(--text-main)" }}>
-              End-to-End Parametric Claim Working Procedure
-            </h2>
-          </div>
-
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 24 }}>
-            <div style={{ padding: 24, background: "var(--bg-subtle)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-light)" }}>
-              <div style={{ fontSize: "1.25rem", fontWeight: 800, color: "var(--color-primary)", marginBottom: 8 }}>01</div>
-              <h4 style={{ fontSize: "1.05rem", fontWeight: 700, marginBottom: 8 }}>Plot & Sensor Setup</h4>
-              <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", lineHeight: 1.5 }}>
-                Farmer registers land survey number, selects cultivated crop, and pairs the in-situ ESP32 LoRaWAN field node for continuous soil & meteorological tracking.
-              </p>
-            </div>
-
-            <div style={{ padding: 24, background: "var(--bg-subtle)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-light)" }}>
-              <div style={{ fontSize: "1.25rem", fontWeight: 800, color: "var(--color-primary)", marginBottom: 8 }}>02</div>
-              <h4 style={{ fontSize: "1.05rem", fontWeight: 700, marginBottom: 8 }}>Continuous Telemetry Ingestion</h4>
-              <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", lineHeight: 1.5 }}>
-                Field sensors broadcast soil moisture, canopy temperature, and humidity frames verified by hardware CRC32 checksums and anchored as Merkle roots.
-              </p>
-            </div>
-
-            <div style={{ padding: 24, background: "var(--bg-subtle)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-light)" }}>
-              <div style={{ fontSize: "1.25rem", fontWeight: 800, color: "var(--color-primary)", marginBottom: 8 }}>03</div>
-              <h4 style={{ fontSize: "1.05rem", fontWeight: 700, marginBottom: 8 }}>Claim Filing & AI Screening</h4>
-              <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", lineHeight: 1.5 }}>
-                Farmer files an instant claim with EXIF-tagged photos. The server-side AI engine assesses foliage wilting, cross-references IMD weather, and screens for anomalies.
-              </p>
-            </div>
-
-            <div style={{ padding: 24, background: "var(--bg-subtle)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-light)" }}>
-              <div style={{ fontSize: "1.25rem", fontWeight: 800, color: "var(--color-primary)", marginBottom: 8 }}>04</div>
-              <h4 style={{ fontSize: "1.05rem", fontWeight: 700, marginBottom: 8 }}>Adjudication & Settlement</h4>
-              <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", lineHeight: 1.5 }}>
-                Insurance officer applies PMFBY deductible formulas, authorizes the finite state transition, and the blockchain records the tamper-proof settlement block.
-              </p>
-            </div>
-          </div>
-
-          <div style={{ textAlign: "center", marginTop: 32 }}>
-            <Link to="/working-procedure" className="btn btn-secondary">
-              Read Detailed Persona Operations Guide &rarr;
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* 4 Technology Pillars */}
-      <section style={{ maxWidth: 1200, margin: "0 auto", padding: "60px 24px" }}>
-        <div style={{ textAlign: "center", marginBottom: 40 }}>
-          <h2 style={{ fontSize: "1.85rem", fontWeight: 700, color: "var(--text-main)", marginBottom: 10 }}>
-            Architectural Pillars of AgriClaim Shield
-          </h2>
-          <p style={{ color: "var(--text-muted)", fontSize: "0.95rem", maxWidth: 650, margin: "0 auto" }}>
-            Engineered for high resilience, offline rural tolerance, statutory PMFBY compliance, and complete IP protection.
-          </p>
-        </div>
-
-        <div className="grid-2" style={{ gap: 24 }}>
-          <div className="card" style={{ display: "flex", gap: 16 }}>
-            <div style={{ padding: 12, background: "var(--color-primary-soft)", color: "var(--color-primary)", borderRadius: "var(--radius-md)", height: "fit-content" }}>
-              <Activity size={24} />
+      {/* Core Capabilities */}
+      <section className="page-container" style={{ paddingTop: 8, paddingBottom: 40 }}>
+        <div className="grid-2">
+          <div className="card" style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
+            <div style={{ padding: 10, background: "var(--color-primary-soft)", color: "var(--color-primary)", borderRadius: "var(--radius-sm)", flexShrink: 0 }}>
+              <Radio size={20} />
             </div>
             <div>
-              <h4 style={{ fontSize: "1.1rem", fontWeight: 700, marginBottom: 6 }}>Edge AI & Section 25 IP Confidentiality</h4>
-              <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", lineHeight: 1.5 }}>
-                Computer vision damage screening and time-series anomaly detection operate strictly server-side behind least-privilege endpoints. Model weights and proprietary neural parameters are never leaked to client bundles.
+              <h4 style={{ fontSize: "1rem", fontWeight: 700, marginBottom: 4 }}>Live Field Telemetry</h4>
+              <p style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>
+                Soil moisture, temperature, humidity, and rainfall readings validated with CRC32 checksums and replay protection.
               </p>
             </div>
           </div>
 
-          <div className="card" style={{ display: "flex", gap: 16 }}>
-            <div style={{ padding: 12, background: "var(--color-primary-soft)", color: "var(--color-primary)", borderRadius: "var(--radius-md)", height: "fit-content" }}>
-              <Radio size={24} />
+          <div className="card" style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
+            <div style={{ padding: 10, background: "var(--color-primary-soft)", color: "var(--color-primary)", borderRadius: "var(--radius-sm)", flexShrink: 0 }}>
+              <Activity size={20} />
             </div>
             <div>
-              <h4 style={{ fontSize: "1.1rem", fontWeight: 700, marginBottom: 6 }}>In-Situ IoT Telemetry with Hardware CRC32</h4>
-              <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", lineHeight: 1.5 }}>
-                ESP32 sensor probes monitor ground soil moisture and temperature with offline flash buffering and IEEE 802.3 CRC32 integrity verification against transmission noise.
+              <h4 style={{ fontSize: "1rem", fontWeight: 700, marginBottom: 4 }}>AI Damage Screening</h4>
+              <p style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>
+                Combines uploaded crop photos, weather data, and sensor history to estimate crop loss and flag anomalies.
               </p>
             </div>
           </div>
 
-          <div className="card" style={{ display: "flex", gap: 16 }}>
-            <div style={{ padding: 12, background: "var(--color-blockchain-soft)", color: "var(--color-blockchain)", borderRadius: "var(--radius-md)", height: "fit-content" }}>
-              <Layers size={24} />
+          <div className="card" style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
+            <div style={{ padding: 10, background: "var(--color-amber-soft)", color: "var(--color-accent-amber)", borderRadius: "var(--radius-sm)", flexShrink: 0 }}>
+              <Calculator size={20} />
             </div>
             <div>
-              <h4 style={{ fontSize: "1.1rem", fontWeight: 700, marginBottom: 6 }}>Hyperledger Fabric Permitted Ledger</h4>
-              <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", lineHeight: 1.5 }}>
-                Consortium chaincode executes policy rules and records all state transitions. Endorsements from insurer and regulator MSPs prevent single-party claim repudiation.
+              <h4 style={{ fontSize: "1rem", fontWeight: 700, marginBottom: 4 }}>Parametric Payouts</h4>
+              <p style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>
+                Computes claim eligibility from policy deductible thresholds, sum insured, and verified loss percentage.
               </p>
             </div>
           </div>
 
-          <div className="card" style={{ display: "flex", gap: 16 }}>
-            <div style={{ padding: 12, background: "var(--color-amber-soft)", color: "var(--color-accent-amber)", borderRadius: "var(--radius-md)", height: "fit-content" }}>
-              <Calculator size={24} />
+          <div className="card" style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
+            <div style={{ padding: 10, background: "var(--color-blockchain-soft)", color: "var(--color-blockchain)", borderRadius: "var(--radius-sm)", flexShrink: 0 }}>
+              <Layers size={20} />
             </div>
             <div>
-              <h4 style={{ fontSize: "1.1rem", fontWeight: 700, marginBottom: 6 }}>PMFBY Parametric Deductible Engine</h4>
-              <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", lineHeight: 1.5 }}>
-                Accurate mathematical evaluation of loss percentage, policy deductible thresholds, and multi-crop stage vulnerabilities ensuring payouts are legally auditable.
+              <h4 style={{ fontSize: "1rem", fontWeight: 700, marginBottom: 4 }}>Verifiable Audit Trail</h4>
+              <p style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>
+                Every claim submission, evidence upload, and approval is chained with SHA-256 hashes and HMAC verification.
               </p>
             </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Call to Action Bar */}
-      <section style={{
-        background: "var(--color-primary)",
-        color: "#ffffff",
-        padding: "50px 24px",
-        textAlign: "center"
-      }}>
-        <div style={{ maxWidth: 800, margin: "0 auto" }}>
-          <h2 style={{ fontSize: "1.75rem", fontWeight: 800, marginBottom: 12, color: "#ffffff" }}>
-            Experience the Future of Agricultural Insurance
-          </h2>
-          <p style={{ fontSize: "1rem", opacity: 0.9, lineHeight: 1.6, marginBottom: 28 }}>
-            Whether you are a farmer cultivating cotton or paddy, an insurer adjudicating claims, or an auditor checking ledger immutability, AgriClaim Shield provides the complete digital workflow.
-          </p>
-          <div style={{ display: "flex", gap: 14, justifyContent: "center", flexWrap: "wrap" }}>
-            <Link
-              to="/auth"
-              className="btn btn-secondary"
-              style={{ background: "#ffffff", color: "var(--color-primary)", fontWeight: 700, padding: "12px 24px" }}
-            >
-              Sign In or Register Account
-            </Link>
-            <Link
-              to="/working-procedure"
-              className="btn btn-secondary"
-              style={{ background: "transparent", color: "#ffffff", borderColor: "#ffffff", padding: "12px 24px" }}
-            >
-              Read Operating Guide
-            </Link>
           </div>
         </div>
       </section>

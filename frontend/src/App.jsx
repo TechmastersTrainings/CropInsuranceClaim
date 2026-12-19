@@ -1,7 +1,8 @@
-import React, { lazy, Suspense } from "react";
+import React, { lazy, Suspense, useState } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { Header } from "./components/Header";
 import { Sidebar } from "./components/Sidebar";
+import { MobileBottomNav } from "./components/MobileBottomNav";
 import { Footer } from "./components/Footer";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { useApp } from "./context/useApp";
@@ -42,6 +43,7 @@ const SystemStatesPage = lazyPage(() => import("./pages/SystemStatesPage"), "Sys
 function AppShell() {
   const { user } = useApp();
   const location = useLocation();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Public routes do not display the left sidebar workspace panel
   const isPublicPage =
@@ -54,7 +56,10 @@ function AppShell() {
 
   const content = (
     <>
-      <Header />
+      <Header
+        showMenuButton={showSidebar}
+        onOpenMobileMenu={() => setMobileMenuOpen(true)}
+      />
       <main style={{ flex: 1, minHeight: "calc(100vh - 140px)" }}>
         <Suspense fallback={<div className="page-container">Loading page...</div>}>
         <Routes>
@@ -276,17 +281,19 @@ function AppShell() {
   if (showSidebar) {
     return (
       <div className="app-container">
-        <Sidebar />
-        <div className="main-content-wrapper">
+        <Sidebar isOpen={mobileMenuOpen} onClose={() => setMobileMenuOpen(false)} />
+        <div className="main-content-wrapper main-content-with-bottom-nav">
           {content}
         </div>
+        <MobileBottomNav />
       </div>
     );
   }
 
   return (
-    <div className="main-content-wrapper" style={{ minHeight: "100vh" }}>
+    <div className={`main-content-wrapper${user ? " main-content-with-bottom-nav" : ""}`} style={{ minHeight: "100vh" }}>
       {content}
+      <MobileBottomNav />
     </div>
   );
 }

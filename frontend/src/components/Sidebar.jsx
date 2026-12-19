@@ -20,12 +20,13 @@ import {
   Home,
   BookOpen,
   LogOut,
-  BadgeCheck
+  BadgeCheck,
+  X
 } from "lucide-react";
 import { useApp } from "../context/useApp";
 import { useLocale } from "../locales/useLocale";
 
-export function Sidebar() {
+export function Sidebar({ isOpen = false, onClose }) {
   const { user, logoutUserSession } = useApp();
   const { t } = useLocale();
   const navigate = useNavigate();
@@ -36,6 +37,7 @@ export function Sidebar() {
   const currentRole = (user.role || "FARMER").toUpperCase();
 
   const handleLogout = () => {
+    onClose?.();
     logoutUserSession();
     navigate("/");
   };
@@ -104,55 +106,59 @@ export function Sidebar() {
   const identityTag = user.email || user.name || "—";
 
   return (
-    <aside style={{
-      width: 250,
-      background: "var(--bg-surface)",
-      borderRight: "1px solid var(--border-light)",
-      display: "flex",
-      flexDirection: "column",
-      flexShrink: 0,
-      padding: "16px 12px"
-    }}>
-      {/* Authenticated Identity Card */}
-      <div style={{
-        background: "var(--bg-subtle)",
-        border: "1px solid var(--border-light)",
-        borderRadius: "var(--radius-md)",
-        padding: "12px",
-        marginBottom: 16
-      }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-          <div style={{
-            width: 36,
-            height: 36,
-            borderRadius: "50%",
-            background: "var(--color-primary)",
-            color: "#fff",
-            fontWeight: 700,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            fontSize: "0.9rem",
-            flexShrink: 0
-          }}>
-            {user.name ? user.name.charAt(0).toUpperCase() : "U"}
-          </div>
-          <div style={{ overflow: "hidden" }}>
-            <div style={{
-              fontSize: "0.85rem",
-              fontWeight: 700,
-              color: "var(--text-main)",
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis"
-            }}>
-              {user.name}
+    <>
+      {isOpen && <div className="sidebar-backdrop" onClick={onClose} aria-hidden="true" />}
+      <aside className={`app-sidebar${isOpen ? " open" : ""}`}>
+        {/* Authenticated Identity Card */}
+        <div style={{
+          background: "var(--bg-subtle)",
+          border: "1px solid var(--border-light)",
+          borderRadius: "var(--radius-md)",
+          padding: "12px",
+          marginBottom: 16
+        }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+              <div style={{
+                width: 36,
+                height: 36,
+                borderRadius: "50%",
+                background: "var(--color-primary)",
+                color: "#fff",
+                fontWeight: 700,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: "0.9rem",
+                flexShrink: 0
+              }}>
+                {user.name ? user.name.charAt(0).toUpperCase() : "U"}
+              </div>
+              <div style={{ overflow: "hidden" }}>
+                <div style={{
+                  fontSize: "0.85rem",
+                  fontWeight: 700,
+                  color: "var(--text-main)",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis"
+                }}>
+                  {user.name}
+                </div>
+                <div style={{ fontSize: "0.72rem", color: "var(--color-primary)", fontWeight: 600 }}>
+                  {roleBadge}
+                </div>
+              </div>
             </div>
-            <div style={{ fontSize: "0.72rem", color: "var(--color-primary)", fontWeight: 600 }}>
-              {roleBadge}
-            </div>
+            <button
+              type="button"
+              className="sidebar-close-btn"
+              onClick={onClose}
+              aria-label="Close navigation menu"
+            >
+              <X size={16} />
+            </button>
           </div>
-        </div>
 
         <div style={{
           display: "flex",
@@ -187,13 +193,14 @@ export function Sidebar() {
       <nav style={{ display: "flex", flexDirection: "column", gap: 3, flex: 1, overflowY: "auto" }}>
         <NavLink
           to="/"
+          onClick={onClose}
           style={({ isActive }) => ({
             display: "flex",
             alignItems: "center",
             gap: 10,
-            padding: "8px 12px",
+            padding: "10px 12px",
             borderRadius: "var(--radius-sm)",
-            fontSize: "0.86rem",
+            fontSize: "0.88rem",
             fontWeight: isActive ? 600 : 500,
             color: isActive ? "var(--color-primary)" : "var(--text-main)",
             background: isActive ? "var(--color-primary-soft)" : "transparent",
@@ -203,7 +210,7 @@ export function Sidebar() {
           })}
         >
           <Home size={17} />
-          <span>Home Overview</span>
+          <span>Home</span>
         </NavLink>
 
         {activeLinks.map((link) => {
@@ -212,13 +219,14 @@ export function Sidebar() {
             <NavLink
               key={link.to}
               to={link.to}
+              onClick={onClose}
               style={({ isActive }) => ({
                 display: "flex",
                 alignItems: "center",
                 gap: 10,
-                padding: "8px 12px",
+                padding: "10px 12px",
                 borderRadius: "var(--radius-sm)",
-                fontSize: "0.86rem",
+                fontSize: "0.88rem",
                 fontWeight: isActive ? 600 : 500,
                 color: isActive ? "var(--color-primary)" : "var(--text-main)",
                 background: isActive ? "var(--color-primary-soft)" : "transparent",
@@ -237,31 +245,33 @@ export function Sidebar() {
       <div style={{ borderTop: "1px solid var(--border-light)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 3 }}>
         <NavLink
           to="/working-procedure"
+          onClick={onClose}
           style={({ isActive }) => ({
             display: "flex",
             alignItems: "center",
             gap: 10,
-            padding: "7px 12px",
+            padding: "8px 12px",
             borderRadius: "var(--radius-sm)",
-            fontSize: "0.83rem",
+            fontSize: "0.84rem",
             color: isActive ? "var(--color-primary)" : "var(--text-muted)",
             background: isActive ? "var(--color-primary-soft)" : "transparent",
             textDecoration: "none"
           })}
         >
           <BookOpen size={16} />
-          <span>Operating Guide</span>
+          <span>How It Works</span>
         </NavLink>
 
         <NavLink
           to="/settings"
+          onClick={onClose}
           style={({ isActive }) => ({
             display: "flex",
             alignItems: "center",
             gap: 10,
-            padding: "7px 12px",
+            padding: "8px 12px",
             borderRadius: "var(--radius-sm)",
-            fontSize: "0.83rem",
+            fontSize: "0.84rem",
             color: isActive ? "var(--color-primary)" : "var(--text-muted)",
             background: isActive ? "var(--color-primary-soft)" : "transparent",
             textDecoration: "none"
@@ -278,9 +288,9 @@ export function Sidebar() {
             display: "flex",
             alignItems: "center",
             gap: 10,
-            padding: "7px 12px",
+            padding: "9px 12px",
             borderRadius: "var(--radius-sm)",
-            fontSize: "0.83rem",
+            fontSize: "0.84rem",
             color: "var(--color-danger)",
             background: "transparent",
             border: "none",
@@ -294,9 +304,10 @@ export function Sidebar() {
           onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}
         >
           <LogOut size={16} />
-          <span>Sign Out Session</span>
+          <span>Sign Out</span>
         </button>
       </div>
     </aside>
+    </>
   );
 }
