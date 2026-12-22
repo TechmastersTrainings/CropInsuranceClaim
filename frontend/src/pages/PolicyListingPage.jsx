@@ -135,7 +135,7 @@ export function PolicyListingPage() {
                 Valid: {policy.validUntil}
               </span>
               <Link to={`/policies/${policy.id}`} className="btn btn-sm btn-primary">
-                View Policy <ArrowRight size={14} />
+                View & Apply <ArrowRight size={14} />
               </Link>
             </div>
           </div>

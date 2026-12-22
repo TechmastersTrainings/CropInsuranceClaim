@@ -92,7 +92,7 @@ export function CropRegistrationPage() {
                 ) : (
                   farms.map((f) => (
                     <option key={f.id} value={f.id}>
-                      {f.name} {f.surveyNo ? `(${f.surveyNo})` : ""} — {f.crop || "No crop"}
+                      {f.name} {f.surveyNo ? `(${f.surveyNo})` : ""} — {f.activeCrop || "No crop"}
                     </option>
                   ))
                 )}

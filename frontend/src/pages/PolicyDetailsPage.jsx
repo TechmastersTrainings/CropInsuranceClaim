@@ -360,6 +360,20 @@ export function PolicyDetailsPage() {
                     </div>
                   )}
 
+                  {enrollError && (
+                    <div className="alert-banner alert-danger" style={{ fontSize: "0.82rem", marginBottom: 0 }}>
+                      <AlertTriangle size={16} />
+                      <span>{enrollError}</span>
+                    </div>
+                  )}
+
+                  {enrolledResult && (
+                    <div className="alert-banner alert-success" style={{ fontSize: "0.82rem", marginBottom: 0 }}>
+                      <CheckCircle2 size={16} />
+                      <span>Enrolled successfully! You can now file a claim under this policy.</span>
+                    </div>
+                  )}
+
                   <button
                     type="submit"
                     className="btn btn-primary"
