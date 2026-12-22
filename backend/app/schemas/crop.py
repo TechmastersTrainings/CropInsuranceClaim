@@ -14,6 +14,19 @@ class CropCreate(BaseModel):
     moisture_threshold: float = 20.0
 
 
+class CropUpdate(BaseModel):
+    crop_code: Optional[str] = None
+    name: Optional[str] = None
+    season: Optional[str] = None
+    cycle_days: Optional[int] = None
+    min_temp: Optional[float] = None
+    max_temp: Optional[float] = None
+    min_rain: Optional[float] = None
+    soil_type: Optional[str] = None
+    moisture_threshold: Optional[float] = None
+    is_active: Optional[bool] = None
+
+
 class CropResponse(CropCreate):
     id: int
     is_active: bool

@@ -1,8 +1,8 @@
 import React, { useCallback, useState } from "react";
-import { Sliders, Plus, CheckCircle2, AlertTriangle } from "lucide-react";
+import { Sliders, Plus, Pencil, CheckCircle2, AlertTriangle } from "lucide-react";
 import { useApp } from "../context/useApp";
 import { Modal } from "../components/Modal";
-import { createAdminPolicy, fetchPolicies } from "../services/api";
+import { createAdminPolicy, updateAdminPolicy, fetchPolicies } from "../services/api";
 
 const emptyPolicy = {
   policyCode: "",
@@ -39,6 +39,7 @@ export function PolicyConfigPage() {
   const isAdmin = (user?.role || "").toUpperCase() === "ADMIN";
   const [policyList, setPolicyList] = useState([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingPolicyId, setEditingPolicyId] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
@@ -68,31 +69,65 @@ export function PolicyConfigPage() {
     void loadPolicies();
   }
 
-  const handleCreate = async (e) => {
+  const openCreateModal = () => {
+    setEditingPolicyId(null);
+    setNewPolicy(emptyPolicy);
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (p) => {
+    setEditingPolicyId(p.id);
+    setNewPolicy({
+      policyCode: p.policyCode || "",
+      title: p.title || "",
+      underwriterName: p.provider || "",
+      licenseNumber: p.licenseNo || "",
+      cropName: p.crop || "",
+      season: p.season || "Kharif",
+      premiumPerAcre: p.premiumPerAcre ?? "",
+      coveragePerAcre: p.coveragePerAcre ?? "",
+      triggerParameter: p.triggerParameter || "",
+      deductiblePercent: p.deductible ?? 5,
+      validUntil: p.validUntil || "2026-12-31"
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleSave = async (e) => {
     e.preventDefault();
     setErrorMsg("");
     setSuccessMsg("");
     setIsSaving(true);
+    const payload = {
+      policy_code: newPolicy.policyCode.trim(),
+      title: newPolicy.title.trim(),
+      underwriter_name: newPolicy.underwriterName.trim(),
+      license_number: newPolicy.licenseNumber.trim(),
+      crop_name: newPolicy.cropName,
+      season: newPolicy.season,
+      premium_per_acre: Number(newPolicy.premiumPerAcre),
+      coverage_per_acre: Number(newPolicy.coveragePerAcre),
+      trigger_parameter: newPolicy.triggerParameter.trim(),
+      deductible_percent: Number(newPolicy.deductiblePercent),
+      valid_until: newPolicy.validUntil
+    };
     try {
-      await createAdminPolicy({
-        policy_code: newPolicy.policyCode.trim(),
-        title: newPolicy.title.trim(),
-        underwriter_name: newPolicy.underwriterName.trim(),
-        license_number: newPolicy.licenseNumber.trim(),
-        crop_name: newPolicy.cropName,
-        season: newPolicy.season,
-        premium_per_acre: Number(newPolicy.premiumPerAcre),
-        coverage_per_acre: Number(newPolicy.coveragePerAcre),
-        trigger_parameter: newPolicy.triggerParameter.trim(),
-        deductible_percent: Number(newPolicy.deductiblePercent),
-        valid_until: newPolicy.validUntil
-      });
+      if (editingPolicyId) {
+        await updateAdminPolicy(editingPolicyId, payload);
+      } else {
+        await createAdminPolicy(payload);
+      }
       setIsModalOpen(false);
+      setEditingPolicyId(null);
       setNewPolicy(emptyPolicy);
       await loadPolicies();
-      setSuccessMsg(`Policy "${newPolicy.title}" was published in the backend catalog.`);
+      setSuccessMsg(
+        editingPolicyId
+          ? `Policy "${payload.title}" was updated.`
+          : `Policy "${payload.title}" was published in the backend catalog.`
+      );
     } catch (err) {
-      setErrorMsg(err.message || "Failed to publish policy.");
+      setErrorMsg(err.message || "Failed to save policy.");
     } finally {
       setIsSaving(false);
     }
@@ -124,7 +159,7 @@ export function PolicyConfigPage() {
             Configure algorithmic payout triggers, coverage limits and underwriter licensing credentials.
           </p>
         </div>
-        <button className="btn btn-primary" onClick={() => setIsModalOpen(true)}>
+        <button className="btn btn-primary" onClick={openCreateModal}>
           <Plus size={18} />
           <span>New Policy Configuration</span>
         </button>
@@ -156,12 +191,13 @@ export function PolicyConfigPage() {
                 <th>Parametric Trigger Rule</th>
                 <th>Underwriter License</th>
                 <th>Status</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {policyList.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: "center", padding: "28px 12px", color: "var(--text-muted)" }}>
+                  <td colSpan={9} style={{ textAlign: "center", padding: "28px 12px", color: "var(--text-muted)" }}>
                     {isLoading ? "Loading policies..." : "No policies yet — publish a policy template from the backend."}
                   </td>
                 </tr>
@@ -180,6 +216,11 @@ export function PolicyConfigPage() {
                     </td>
                     <td><span style={{ fontSize: "0.75rem", fontFamily: "var(--font-mono)" }}>{p.licenseNo}</span></td>
                     <td><span className={`badge ${p.status === "Active" ? "badge-approved" : "badge-rejected"}`}>{p.status}</span></td>
+                    <td>
+                      <button type="button" className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: "0.78rem" }} onClick={() => openEditModal(p)}>
+                        <Pencil size={13} /> Edit
+                      </button>
+                    </td>
                   </tr>
                 ))
               )}
@@ -191,9 +232,9 @@ export function PolicyConfigPage() {
       <Modal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title="Configure Parametric Policy Template"
+        title={editingPolicyId ? "Edit Parametric Policy Template" : "Configure Parametric Policy Template"}
       >
-        <form onSubmit={handleCreate}>
+        <form onSubmit={handleSave}>
           <div className="grid-2" style={{ gap: 12 }}>
             <div className="form-group">
               <label className="form-label">Policy Code</label>
@@ -340,7 +381,7 @@ export function PolicyConfigPage() {
               Cancel
             </button>
             <button type="submit" className="btn btn-primary" disabled={isSaving}>
-              {isSaving ? "Publishing..." : "Publish Policy"}
+              {isSaving ? "Saving..." : editingPolicyId ? "Update Policy" : "Publish Policy"}
             </button>
           </div>
         </form>

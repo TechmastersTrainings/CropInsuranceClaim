@@ -148,69 +148,86 @@ export function AppProvider({ children }) {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [backendConnected, setBackendConnected] = useState(false);
 
-  // Sync user-owned records from the backend. Each request is independent: a 403 on one
+  // Sync user-owned records from the backend. Each request is independent: a failure on one
   // resource must not hide the records the caller is allowed to see.
-  const loadUserDataFromBackend = useCallback(async () => {
+  const loadUserDataFromBackend = useCallback(async (roleOverride) => {
     try {
       const token = localStorage.getItem("agrishield_token");
       if (!token) return;
 
-      try {
-        const apiFarms = await fetchFarms();
-        if (Array.isArray(apiFarms)) {
-          setFarms(apiFarms.map((f) => ({
-            id: f.id,
-            name: f.name,
-            surveyNo: f.survey_number,
-            area: f.area_acres,
-            unit: "Acres",
-            village: f.village || "",
-            taluk: f.taluk || "",
-            district: f.district || "",
-            state: f.state || "",
-            latitude: f.latitude,
-            longitude: f.longitude,
-            soilType: f.soil_type || "",
-            irrigation: f.irrigation_type || "",
-            activeCrop: f.active_crop_name || "",
-            documentRef: f.document_ref || "Not provided"
-          })));
+      let effectiveRole = (roleOverride || "").toUpperCase();
+      if (!effectiveRole) {
+        try {
+          const savedUser = JSON.parse(localStorage.getItem("agrishield_user") || "null");
+          effectiveRole = (savedUser?.role || localStorage.getItem("agrishield_role") || "").toUpperCase();
+        } catch {
+          effectiveRole = (localStorage.getItem("agrishield_role") || "").toUpperCase();
         }
-      } catch {
-        // The caller may not have any plots yet.
       }
+      const canViewAuditLogs = effectiveRole === "AUDITOR" || effectiveRole === "ADMIN";
 
-      try {
-        const apiClaims = await fetchClaims();
-        if (Array.isArray(apiClaims)) {
-          setClaims(apiClaims.map(mapClaim));
-        }
-      } catch {
-        // The caller may not have any claims yet.
-      }
-
-      try {
-        const apiEnrollments = await fetchEnrollments();
-        if (Array.isArray(apiEnrollments)) {
-          setEnrollments(apiEnrollments);
-        }
-      } catch {
-        // The caller may not have any enrollments yet.
-      }
-
-      const results = await Promise.allSettled([
+      const [
+        farmRes,
+        claimRes,
+        enrollRes,
+        devRes,
+        blockRes,
+        notifRes,
+        teleRes,
+        auditRes,
+      ] = await Promise.allSettled([
+        fetchFarms(),
+        fetchClaims(),
+        fetchEnrollments(),
         fetchDevices(),
         fetchBlockchainBlocks(),
         fetchNotifications(),
         fetchTelemetry(undefined, 24),
-        fetchAuditLogs()
+        canViewAuditLogs ? fetchAuditLogs() : Promise.resolve(null),
       ]);
-      const [devRes, blockRes, notifRes, teleRes, auditRes] = results;
-      if (devRes.status === "fulfilled") setDevices(devRes.value.map(mapDevice));
-      if (blockRes.status === "fulfilled") setLedger(blockRes.value.map(mapBlock));
-      if (notifRes.status === "fulfilled") setNotifications(notifRes.value.map(mapNotification));
-      if (teleRes.status === "fulfilled") setTelemetrySeries(mapTelemetrySeries(teleRes.value));
-      if (auditRes.status === "fulfilled") setAuditLogs(auditRes.value.map(mapAuditLog));
+
+      if (farmRes.status === "fulfilled" && Array.isArray(farmRes.value)) {
+        setFarms(farmRes.value.map((f) => ({
+          id: f.id,
+          name: f.name,
+          surveyNo: f.survey_number,
+          area: f.area_acres,
+          unit: "Acres",
+          village: f.village || "",
+          taluk: f.taluk || "",
+          district: f.district || "",
+          state: f.state || "",
+          latitude: f.latitude,
+          longitude: f.longitude,
+          soilType: f.soil_type || "",
+          irrigation: f.irrigation_type || "",
+          activeCrop: f.active_crop_name || "",
+          documentRef: f.document_ref || "Not provided"
+        })));
+      }
+      if (claimRes.status === "fulfilled" && Array.isArray(claimRes.value)) {
+        setClaims(claimRes.value.map(mapClaim));
+      }
+      if (enrollRes.status === "fulfilled" && Array.isArray(enrollRes.value)) {
+        setEnrollments(enrollRes.value);
+      }
+      if (devRes.status === "fulfilled" && Array.isArray(devRes.value)) {
+        setDevices(devRes.value.map(mapDevice));
+      }
+      if (blockRes.status === "fulfilled" && Array.isArray(blockRes.value)) {
+        setLedger(blockRes.value.map(mapBlock));
+      }
+      if (notifRes.status === "fulfilled" && Array.isArray(notifRes.value)) {
+        setNotifications(notifRes.value.map(mapNotification));
+      }
+      if (teleRes.status === "fulfilled" && Array.isArray(teleRes.value)) {
+        setTelemetrySeries(mapTelemetrySeries(teleRes.value));
+      }
+      if (canViewAuditLogs && auditRes.status === "fulfilled" && Array.isArray(auditRes.value)) {
+        setAuditLogs(auditRes.value.map(mapAuditLog));
+      } else if (!canViewAuditLogs) {
+        setAuditLogs([]);
+      }
     } catch (e) {
       console.warn("Could not sync user data from backend:", e);
     }
@@ -282,7 +299,7 @@ export function AppProvider({ children }) {
     } catch {
       // Storage can be disabled; the in-memory session still works.
     }
-    loadUserDataFromBackend();
+    loadUserDataFromBackend(role);
   };
 
   const registerUserSession = (userData, role) => {
@@ -295,7 +312,7 @@ export function AppProvider({ children }) {
     } catch {
       // Storage can be disabled; the in-memory session still works.
     }
-    loadUserDataFromBackend();
+    loadUserDataFromBackend(role);
   };
 
   const logoutUserSession = () => {

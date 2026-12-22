@@ -5,7 +5,7 @@ from backend.app.db.session import get_db
 from backend.app.models.user import User, UserRole
 from backend.app.models.farm import FarmPlot
 from backend.app.models.crop import CropRegistry
-from backend.app.schemas.farm import FarmCreate, FarmResponse
+from backend.app.schemas.farm import FarmCreate, FarmUpdate, FarmResponse
 from backend.app.schemas.crop import CropResponse
 from backend.app.api.deps import get_current_user, require_farmer
 
@@ -56,6 +56,31 @@ def get_farm_by_id(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farm plot not found")
     if current_user.role == UserRole.FARMER and farm.farmer_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access to other farmer's plot forbidden")
+    return farm
+
+
+@router.patch("/farms/{farm_id}", response_model=FarmResponse)
+@router.put("/farms/{farm_id}", response_model=FarmResponse)
+def update_farm(
+    farm_id: int,
+    farm_in: FarmUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Updates an existing farm plot (including linking or changing its active crop)."""
+    farm = db.query(FarmPlot).filter(FarmPlot.id == farm_id).first()
+    if not farm:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farm plot not found")
+    if current_user.role == UserRole.FARMER and farm.farmer_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access to other farmer's plot forbidden")
+
+    updates = farm_in.model_dump(exclude_unset=True)
+    for field, value in updates.items():
+        if value is not None and not (isinstance(value, str) and not value.strip()):
+            setattr(farm, field, value.strip() if isinstance(value, str) else value)
+
+    db.commit()
+    db.refresh(farm)
     return farm
 
 

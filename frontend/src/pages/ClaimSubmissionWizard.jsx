@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import {
   FilePlus2,
@@ -24,8 +24,42 @@ export function ClaimSubmissionWizard() {
   const [damageReason, setDamageReason] = useState("");
   const [eventDate, setEventDate] = useState("");
   const [claimedAmount, setClaimedAmount] = useState("");
+  const [stepError, setStepError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [evidenceFiles, setEvidenceFiles] = useState([]);
+
+  const isCoveredEnrollment = (e) =>
+    ["ACTIVE", "VERIFIED"].includes((e?.status || "").toUpperCase());
+
+  // Sync defaults once farms/policies/enrollments finish loading, preferring an enrolled pair.
+  useEffect(() => {
+    if (farms.length === 0 && policies.length === 0) return;
+
+    const covered = enrollments.filter(isCoveredEnrollment);
+    const currentIsCovered = covered.some(
+      (e) =>
+        String(e.farm_plot_id) === String(selectedFarmId) &&
+        String(e.policy_id) === String(selectedPolicyId)
+    );
+    if (currentIsCovered) return;
+
+    if (covered.length > 0) {
+      const firstCovered = covered[0];
+      if (!selectedFarmId || !farms.some((f) => String(f.id) === String(selectedFarmId))) {
+        setSelectedFarmId(firstCovered.farm_plot_id);
+        setSelectedPolicyId(firstCovered.policy_id);
+        return;
+      }
+      const matchForFarm = covered.find((e) => String(e.farm_plot_id) === String(selectedFarmId));
+      if (matchForFarm) {
+        setSelectedPolicyId(matchForFarm.policy_id);
+        return;
+      }
+    }
+
+    if (!selectedFarmId && farms[0]?.id) setSelectedFarmId(farms[0].id);
+    if (!selectedPolicyId && policies[0]?.id) setSelectedPolicyId(policies[0].id);
+  }, [farms, policies, enrollments, selectedFarmId, selectedPolicyId]);
 
   // 1. Authentication Guard: Must be signed in
   if (!user) {
@@ -169,9 +203,9 @@ export function ClaimSubmissionWizard() {
     );
   }
 
-  const selectedFarm = farms.find(f => f.id === selectedFarmId) || farms[0];
+  const selectedFarm = farms.find(f => String(f.id) === String(selectedFarmId)) || farms[0];
 
-  const selectedPolicy = policies.find(p => p.id === selectedPolicyId) || policies[0] || {
+  const selectedPolicy = policies.find(p => String(p.id) === String(selectedPolicyId)) || policies[0] || {
     id: 1,
     title: "PMFBY Kharif Multi-Peril Comprehensive",
     provider: "National Agriculture Insurance Company",
@@ -181,11 +215,50 @@ export function ClaimSubmissionWizard() {
   const activeEnrollment = enrollments.find(
     (e) =>
       String(e.farm_plot_id) === String(selectedFarm?.id) &&
-      String(e.policy_id) === String(selectedPolicy?.id)
+      String(e.policy_id) === String(selectedPolicy?.id) &&
+      isCoveredEnrollment(e)
   );
+
+  const maxCoverageAmount = Number(
+    activeEnrollment?.coverage_amount || (selectedFarm.area * selectedPolicy.coveragePerAcre) || 0
+  );
+
+  const handleFarmChange = (farmId) => {
+    setSelectedFarmId(farmId);
+    setStepError("");
+    const matchForFarm = enrollments.find(
+      (e) => String(e.farm_plot_id) === String(farmId) && isCoveredEnrollment(e)
+    );
+    if (matchForFarm) {
+      setSelectedPolicyId(matchForFarm.policy_id);
+    }
+  };
+
+  const handleStep2Next = () => {
+    const amount = parseFloat(claimedAmount);
+    if (!eventDate) {
+      setStepError("Please select the date of the climate anomaly / crop damage event.");
+      return;
+    }
+    if (!damageReason) {
+      setStepError("Please select a primary weather anomaly / damage category.");
+      return;
+    }
+    if (!(amount > 0)) {
+      setStepError("Please enter a valid positive claim loss amount.");
+      return;
+    }
+    if (maxCoverageAmount > 0 && amount > maxCoverageAmount) {
+      setStepError(`Claimed amount cannot exceed enrolled coverage of ₹${maxCoverageAmount.toLocaleString()}.`);
+      return;
+    }
+    setStepError("");
+    setStep(3);
+  };
 
   const handleFinalSubmit = async (e) => {
     e.preventDefault();
+    setStepError("");
     setIsSubmitting(true);
 
     try {
@@ -205,7 +278,7 @@ export function ClaimSubmissionWizard() {
       });
       navigate(`/claims/${newClaimId}`);
     } catch (err) {
-      alert("Submission error: " + err.message);
+      setStepError(err.message || "Failed to submit claim.");
       setIsSubmitting(false);
     }
   };
@@ -354,8 +427,8 @@ export function ClaimSubmissionWizard() {
               <label className="form-label">Registered Land Parcel (RoR / Khata)</label>
               <select
                 className="form-control"
-                value={selectedFarmId}
-                onChange={(e) => setSelectedFarmId(e.target.value)}
+                value={selectedFarm?.id || ""}
+                onChange={(e) => handleFarmChange(e.target.value)}
               >
                 {farms.map((f) => (
                   <option key={f.id} value={f.id}>
@@ -369,14 +442,26 @@ export function ClaimSubmissionWizard() {
               <label className="form-label">Enrolled Parametric Insurance Policy</label>
               <select
                 className="form-control"
-                value={selectedPolicyId}
-                onChange={(e) => setSelectedPolicyId(e.target.value)}
+                value={selectedPolicy?.id || ""}
+                onChange={(e) => {
+                  setSelectedPolicyId(e.target.value);
+                  setStepError("");
+                }}
               >
-                {policies.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title} — {p.provider} (Max: ₹{p.coveragePerAcre.toLocaleString()}/Acre)
-                  </option>
-                ))}
+                {policies.map((p) => {
+                  const isEnrolled = enrollments.some(
+                    (e) =>
+                      String(e.farm_plot_id) === String(selectedFarm?.id) &&
+                      String(e.policy_id) === String(p.id) &&
+                      isCoveredEnrollment(e)
+                  );
+                  return (
+                    <option key={p.id} value={p.id}>
+                      {isEnrolled ? "✓ Enrolled — " : "Not Enrolled — "}
+                      {p.title} — {p.provider} (Max: ₹{p.coveragePerAcre.toLocaleString()}/Acre)
+                    </option>
+                  );
+                })}
               </select>
             </div>
 
@@ -400,25 +485,48 @@ export function ClaimSubmissionWizard() {
                   {activeEnrollment ? (
                     <span>
                       Policy Docs Attached: <strong>{activeEnrollment.documents?.length || 0}</strong> ·{" "}
+                      Coverage: <strong>₹{Number(activeEnrollment.coverage_amount || 0).toLocaleString()}</strong> ·{" "}
                       <Link to="/enrollments" style={{ color: "var(--color-primary)", fontWeight: 600 }}>View Relationship Record</Link>
                     </span>
                   ) : (
                     <span>
-                      Plot not yet enrolled with land docs under this policy.{" "}
-                      <Link to={`/policies/${selectedPolicy.id}`} style={{ color: "var(--color-primary)", fontWeight: 600 }}>
-                        Apply & Upload Docs First &rarr;
-                      </Link>
+                      This plot is not enrolled in the selected policy yet. Enroll it with land/sowing docs before filing a claim.
                     </span>
                   )}
                 </div>
               </div>
               <span className={`badge ${activeEnrollment ? "badge-success" : "badge-review"}`}>
-                {activeEnrollment ? `Enrolled (${activeEnrollment.status})` : "Enrollment Pending"}
+                {activeEnrollment ? `Enrolled (${activeEnrollment.status})` : "Enrollment Required"}
               </span>
             </div>
 
+            {!activeEnrollment && (
+              <div className="alert-banner alert-warning" style={{ marginTop: 16, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <AlertTriangle size={18} />
+                  <span>
+                    <strong>Enrollment Required:</strong> Select an enrolled policy above, or enroll <strong>{selectedFarm.name}</strong> in <strong>{selectedPolicy.title}</strong> first.
+                  </span>
+                </div>
+                <Link
+                  to={`/policies/${selectedPolicy.id}?farmId=${selectedFarm.id}`}
+                  className="btn btn-primary btn-sm"
+                >
+                  Enroll This Plot Now &rarr;
+                </Link>
+              </div>
+            )}
+
             <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 24 }}>
-              <button type="button" className="btn btn-primary" onClick={() => setStep(2)}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!activeEnrollment}
+                onClick={() => {
+                  setStepError("");
+                  setStep(2);
+                }}
+              >
                 Next: Damage Event Details <ArrowRight size={16} />
               </button>
             </div>
@@ -470,15 +578,22 @@ export function ClaimSubmissionWizard() {
                 required
               />
               <span className="form-hint">
-                Max allowable statutory coverage for {selectedFarm.area} Acres is ₹{(selectedFarm.area * selectedPolicy.coveragePerAcre).toLocaleString()}.
+                Max allowable statutory coverage for {selectedFarm.area} Acres is ₹{maxCoverageAmount.toLocaleString()}.
               </span>
             </div>
 
+            {stepError && (
+              <div className="alert-banner alert-danger" style={{ marginTop: 16 }}>
+                <AlertTriangle size={18} />
+                <span>{stepError}</span>
+              </div>
+            )}
+
             <div style={{ display: "flex", justifyContent: "space-between", marginTop: 24 }}>
-              <button type="button" className="btn btn-secondary" onClick={() => setStep(1)}>
+              <button type="button" className="btn btn-secondary" onClick={() => { setStepError(""); setStep(1); }}>
                 <ArrowLeft size={16} /> Back
               </button>
-              <button type="button" className="btn btn-primary" onClick={() => setStep(3)}>
+              <button type="button" className="btn btn-primary" onClick={handleStep2Next}>
                 Next: Verification & Evidence <ArrowRight size={16} />
               </button>
             </div>
@@ -551,8 +666,15 @@ export function ClaimSubmissionWizard() {
               </span>
             </div>
 
+            {stepError && (
+              <div className="alert-banner alert-danger" style={{ marginBottom: 16 }}>
+                <AlertTriangle size={18} />
+                <span>{stepError}</span>
+              </div>
+            )}
+
             <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <button type="button" className="btn btn-secondary" onClick={() => setStep(2)} disabled={isSubmitting}>
+              <button type="button" className="btn btn-secondary" onClick={() => { setStepError(""); setStep(2); }} disabled={isSubmitting}>
                 <ArrowLeft size={16} /> Back
               </button>
               <button type="button" className="btn btn-primary" onClick={handleFinalSubmit} disabled={isSubmitting}>

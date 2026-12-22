@@ -17,6 +17,21 @@ class PolicyCreate(BaseModel):
     valid_until: Optional[str] = "2026-12-31"
 
 
+class PolicyUpdate(BaseModel):
+    policy_code: Optional[str] = None
+    title: Optional[str] = None
+    underwriter_name: Optional[str] = None
+    license_number: Optional[str] = None
+    crop_name: Optional[str] = None
+    season: Optional[str] = None
+    premium_per_acre: Optional[float] = None
+    coverage_per_acre: Optional[float] = None
+    trigger_parameter: Optional[str] = None
+    deductible_percent: Optional[float] = None
+    valid_until: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
 class PolicyResponse(PolicyCreate):
     id: int
     is_active: bool

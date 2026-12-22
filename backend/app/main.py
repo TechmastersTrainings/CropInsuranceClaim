@@ -1,10 +1,12 @@
+import logging
 import os
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Depends, status
+from fastapi import FastAPI, Depends, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 from backend.app.core.config import settings
 from backend.app.db.base import Base
@@ -13,8 +15,26 @@ from backend.app.db.seed_data import seed_admin_user
 import backend.app.models  # noqa: F401  (registers every ORM table on Base.metadata)
 from backend.app.api.v1.router import api_router
 
+logger = logging.getLogger("uvicorn.error")
+
 # StaticFiles requires the directory to exist at import time.
 os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+
+
+def _ensure_ledger_columns() -> None:
+    """Adds newer nullable ledger columns if an existing DB was created before they existed."""
+    inspector = inspect(engine)
+    if "blockchain_blocks" not in inspector.get_table_names():
+        return
+    existing = {col["name"] for col in inspector.get_columns("blockchain_blocks")}
+    missing = [
+        ("chain_mac", "VARCHAR(64)"),
+        ("payload_json", "TEXT"),
+    ]
+    with engine.begin() as conn:
+        for col_name, col_type in missing:
+            if col_name not in existing:
+                conn.execute(text(f"ALTER TABLE blockchain_blocks ADD COLUMN {col_name} {col_type}"))
 
 
 @asynccontextmanager
@@ -25,6 +45,7 @@ async def lifespan(app: FastAPI):
     # Fresh development/test databases get the full schema. Existing deployments should
     # upgrade with Alembic (see backend/migrations) instead of relying on create_all.
     Base.metadata.create_all(bind=engine)
+    _ensure_ledger_columns()
 
     db = SessionLocal()
     try:
@@ -58,6 +79,16 @@ if settings.CORS_ORIGINS or settings.CORS_ORIGIN_REGEX:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    """Returns structured JSON on unhandled 500s so CORSMiddleware still attaches CORS headers."""
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": "Internal server error"},
     )
 
 # Evidence documents and enrollment files written by core/storage.py are served from here.

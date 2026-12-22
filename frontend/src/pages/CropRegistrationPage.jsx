@@ -1,15 +1,50 @@
 import React, { useState } from "react";
-import { Sprout, Info, Droplet, Sun, Lock } from "lucide-react";
+import { Sprout, Info, Droplet, Sun, CheckCircle2, AlertTriangle } from "lucide-react";
 import { useApp } from "../context/useApp";
+import { updateFarmPlot } from "../services/api";
 
 export function CropRegistrationPage() {
-  const { crops, farms } = useApp();
+  const { crops, farms, refreshEnrollments } = useApp();
   const [selectedCropId, setSelectedCropId] = useState("");
   const [selectedFarm, setSelectedFarm] = useState("");
   const [sowingDate, setSowingDate] = useState("");
   const [estimatedYield, setEstimatedYield] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [successMsg, setSuccessMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
 
   const crop = crops.find((c) => c.id === selectedCropId) || crops[0] || null;
+  const activeFarmId = selectedFarm || (farms[0]?.id ? String(farms[0].id) : "");
+
+  const handleLinkCrop = async (e) => {
+    e.preventDefault();
+    setSuccessMsg("");
+    setErrorMsg("");
+    if (!activeFarmId) {
+      setErrorMsg("Please select or register a farm plot first.");
+      return;
+    }
+    if (!crop) {
+      setErrorMsg("Please select a crop type.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await updateFarmPlot(activeFarmId, {
+        active_crop_name: crop.name,
+        ...(crop.soilType ? { soil_type: crop.soilType } : {}),
+      });
+      await refreshEnrollments?.();
+      const targetFarm = farms.find((f) => String(f.id) === String(activeFarmId));
+      setSuccessMsg(
+        `Updated "${targetFarm?.name || `Plot #${activeFarmId}`}" active crop to ${crop.name}.`
+      );
+    } catch (err) {
+      setErrorMsg(err.message || "Failed to update plot crop.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="page-container">
@@ -25,29 +60,42 @@ export function CropRegistrationPage() {
         </div>
       </div>
 
-      <div className="alert-banner alert-info" style={{ marginBottom: 20 }}>
-        <Lock size={18} />
-        <span>
-          Linking a crop cycle to a plot is disabled: the backend exposes no crop-to-plot update endpoint.
-          The form below is read-only.
-        </span>
-      </div>
+      {successMsg && (
+        <div className="alert-banner alert-success" style={{ marginBottom: 20 }}>
+          <CheckCircle2 size={18} />
+          <span>{successMsg}</span>
+        </div>
+      )}
+      {errorMsg && (
+        <div className="alert-banner alert-danger" style={{ marginBottom: 20 }}>
+          <AlertTriangle size={18} />
+          <span>{errorMsg}</span>
+        </div>
+      )}
 
       <div className="grid-3" style={{ marginBottom: 24 }}>
         <div className="card" style={{ gridColumn: "span 1" }}>
           <div className="card-header">
-            <h3 className="card-title">Growing Season (Read-Only)</h3>
+            <h3 className="card-title">Assign / Edit Plot Crop</h3>
           </div>
-          <form onSubmit={(e) => e.preventDefault()}>
+          <form onSubmit={handleLinkCrop}>
             <div className="form-group">
               <label className="form-label">Farm Plot</label>
-              <select className="form-control" value={selectedFarm} onChange={(e) => setSelectedFarm(e.target.value)} disabled>
-                <option value="">{farms.length === 0 ? "No farm plots yet" : "Select a plot"}</option>
-                {farms.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name} {f.surveyNo ? `(${f.surveyNo})` : ""}
-                  </option>
-                ))}
+              <select
+                className="form-control"
+                value={activeFarmId}
+                onChange={(e) => setSelectedFarm(e.target.value)}
+                disabled={farms.length === 0}
+              >
+                {farms.length === 0 ? (
+                  <option value="">No farm plots yet</option>
+                ) : (
+                  farms.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name} {f.surveyNo ? `(${f.surveyNo})` : ""} — {f.crop || "No crop"}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
@@ -73,7 +121,7 @@ export function CropRegistrationPage() {
 
             <div className="form-group">
               <label className="form-label">Sowing Date</label>
-              <input type="date" className="form-control" value={sowingDate} onChange={(e) => setSowingDate(e.target.value)} disabled />
+              <input type="date" className="form-control" value={sowingDate} onChange={(e) => setSowingDate(e.target.value)} />
             </div>
 
             <div className="form-group">
@@ -84,12 +132,16 @@ export function CropRegistrationPage() {
                 className="form-control"
                 value={estimatedYield}
                 onChange={(e) => setEstimatedYield(e.target.value)}
-                disabled
               />
             </div>
 
-            <button type="submit" className="btn btn-secondary" style={{ width: "100%", marginTop: 8 }} disabled>
-              Link Crop to Plot (Unavailable)
+            <button
+              type="submit"
+              className="btn btn-primary"
+              style={{ width: "100%", marginTop: 8 }}
+              disabled={saving || farms.length === 0 || crops.length === 0}
+            >
+              {saving ? "Saving..." : "Update Plot Crop"}
             </button>
           </form>
         </div>

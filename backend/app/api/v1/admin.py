@@ -8,8 +8,8 @@ from backend.app.models.policy import InsurancePolicy
 from backend.app.core.security import get_password_hash
 from backend.app.models.audit import AuditLog
 from backend.app.schemas.user import UserResponse, AdminUserCreate
-from backend.app.schemas.crop import CropCreate, CropResponse
-from backend.app.schemas.policy import PolicyCreate, PolicyResponse
+from backend.app.schemas.crop import CropCreate, CropUpdate, CropResponse
+from backend.app.schemas.policy import PolicyCreate, PolicyUpdate, PolicyResponse
 from backend.app.api.deps import require_admin
 
 router = APIRouter(prefix="/admin", tags=["System Administration"])
@@ -44,6 +44,39 @@ def add_crop_config(
     return crop
 
 
+@router.put("/crops/{crop_id}", response_model=CropResponse)
+@router.patch("/crops/{crop_id}", response_model=CropResponse)
+def update_crop_config(
+    crop_id: int,
+    crop_in: CropUpdate,
+    current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db)
+):
+    """Updates an existing crop variety and its agronomic thresholds."""
+    crop = db.query(CropRegistry).filter(CropRegistry.id == crop_id).first()
+    if not crop:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Crop configuration not found")
+
+    updates = crop_in.model_dump(exclude_unset=True)
+    if "crop_code" in updates and updates["crop_code"] and updates["crop_code"] != crop.crop_code:
+        if db.query(CropRegistry).filter(CropRegistry.crop_code == updates["crop_code"], CropRegistry.id != crop_id).first():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Crop code already exists")
+
+    for field, value in updates.items():
+        if value is not None:
+            setattr(crop, field, value.strip() if isinstance(value, str) else value)
+
+    db.add(AuditLog(
+        actor_email=current_user.email,
+        actor_role=current_user.role.value,
+        action=f"Updated crop configuration {crop.crop_code} ({crop.name})",
+        target_entity=f"CROP-{crop.id}",
+    ))
+    db.commit()
+    db.refresh(crop)
+    return crop
+
+
 @router.post("/policies", response_model=PolicyResponse, status_code=status.HTTP_201_CREATED)
 def publish_policy_template(
     pol_in: PolicyCreate,
@@ -70,6 +103,42 @@ def publish_policy_template(
         is_active=True
     )
     db.add(policy)
+    db.commit()
+    db.refresh(policy)
+    return policy
+
+
+@router.put("/policies/{policy_id}", response_model=PolicyResponse)
+@router.patch("/policies/{policy_id}", response_model=PolicyResponse)
+def update_policy_template(
+    policy_id: int,
+    pol_in: PolicyUpdate,
+    current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db)
+):
+    """Updates an existing parametric insurance policy template."""
+    policy = db.query(InsurancePolicy).filter(InsurancePolicy.id == policy_id).first()
+    if not policy:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Policy not found")
+
+    updates = pol_in.model_dump(exclude_unset=True)
+    if "policy_code" in updates and updates["policy_code"] and updates["policy_code"] != policy.policy_code:
+        if db.query(InsurancePolicy).filter(InsurancePolicy.policy_code == updates["policy_code"], InsurancePolicy.id != policy_id).first():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Policy code already exists")
+    if "deductible_percent" in updates and updates["deductible_percent"] is not None:
+        if not (0 <= updates["deductible_percent"] < 100):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="deductible_percent must be in [0, 100)")
+
+    for field, value in updates.items():
+        if value is not None:
+            setattr(policy, field, value.strip() if isinstance(value, str) else value)
+
+    db.add(AuditLog(
+        actor_email=current_user.email,
+        actor_role=current_user.role.value,
+        action=f"Updated policy {policy.policy_code}",
+        target_entity=f"POL-{policy.id}",
+    ))
     db.commit()
     db.refresh(policy)
     return policy

@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { Sprout, Plus, CheckCircle2, AlertTriangle } from "lucide-react";
+import { Sprout, Plus, Pencil, CheckCircle2, AlertTriangle } from "lucide-react";
 import { useApp } from "../context/useApp";
 import { Modal } from "../components/Modal";
-import { createAdminCrop, fetchCropsRegistry } from "../services/api";
+import { createAdminCrop, updateAdminCrop, fetchCropsRegistry } from "../services/api";
 
 const emptyCrop = {
   cropCode: "",
@@ -35,6 +35,7 @@ export function CropConfigPage() {
   const isAdmin = (user?.role || "").toUpperCase() === "ADMIN";
   const [cropList, setCropList] = useState([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingCropId, setEditingCropId] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
@@ -60,29 +61,61 @@ export function CropConfigPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdmin]);
 
-  const handleCreate = async (e) => {
+  const openCreateModal = () => {
+    setEditingCropId(null);
+    setNewCrop(emptyCrop);
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (c) => {
+    setEditingCropId(c.backendId);
+    setNewCrop({
+      cropCode: c.id,
+      name: c.name,
+      season: c.season || "Kharif",
+      cycleDays: c.cycleDays ?? 120,
+      minTemp: c.minTemp ?? 18,
+      maxTemp: c.maxTemp ?? 38,
+      minRain: c.minRain ?? 500,
+      soilType: c.soilType || "Loamy Soil",
+      moistureThreshold: c.moistureThreshold ?? 20
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleSave = async (e) => {
     e.preventDefault();
     setErrorMsg("");
     setSuccessMsg("");
     setIsSaving(true);
+    const payload = {
+      crop_code: newCrop.cropCode.trim(),
+      name: newCrop.name.trim(),
+      season: newCrop.season,
+      cycle_days: Number(newCrop.cycleDays),
+      min_temp: Number(newCrop.minTemp),
+      max_temp: Number(newCrop.maxTemp),
+      min_rain: Number(newCrop.minRain),
+      soil_type: newCrop.soilType,
+      moisture_threshold: Number(newCrop.moistureThreshold)
+    };
     try {
-      await createAdminCrop({
-        crop_code: newCrop.cropCode.trim(),
-        name: newCrop.name.trim(),
-        season: newCrop.season,
-        cycle_days: Number(newCrop.cycleDays),
-        min_temp: Number(newCrop.minTemp),
-        max_temp: Number(newCrop.maxTemp),
-        min_rain: Number(newCrop.minRain),
-        soil_type: newCrop.soilType,
-        moisture_threshold: Number(newCrop.moistureThreshold)
-      });
+      if (editingCropId) {
+        await updateAdminCrop(editingCropId, payload);
+      } else {
+        await createAdminCrop(payload);
+      }
       setIsModalOpen(false);
+      setEditingCropId(null);
       setNewCrop(emptyCrop);
       await loadCrops();
-      setSuccessMsg(`Crop configuration for "${newCrop.name}" was created in the backend registry.`);
+      setSuccessMsg(
+        editingCropId
+          ? `Crop configuration for "${payload.name}" was updated.`
+          : `Crop configuration for "${payload.name}" was created in the backend registry.`
+      );
     } catch (err) {
-      setErrorMsg(err.message || "Failed to create crop configuration.");
+      setErrorMsg(err.message || "Failed to save crop configuration.");
     } finally {
       setIsSaving(false);
     }
@@ -114,7 +147,7 @@ export function CropConfigPage() {
             Section 5 Compliance: Configurable species metadata, growth duration, thermal bounds and soil moisture indices.
           </p>
         </div>
-        <button className="btn btn-primary" onClick={() => setIsModalOpen(true)}>
+        <button className="btn btn-primary" onClick={openCreateModal}>
           <Plus size={18} />
           <span>Add Crop Configuration</span>
         </button>
@@ -146,12 +179,13 @@ export function CropConfigPage() {
                 <th>Moisture Threshold</th>
                 <th>Soil Suitability</th>
                 <th>Status</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {cropList.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: "center", padding: "28px 12px", color: "var(--text-muted)" }}>
+                  <td colSpan={9} style={{ textAlign: "center", padding: "28px 12px", color: "var(--text-muted)" }}>
                     {isLoading ? "Loading crop registry..." : "No crop configurations yet — add a crop variety to populate the registry."}
                   </td>
                 </tr>
@@ -166,6 +200,11 @@ export function CropConfigPage() {
                     <td><span className="badge badge-evidence">&lt; {c.moistureThreshold}%</span></td>
                     <td>{c.soilType}</td>
                     <td><span className={`badge ${c.status === "Active" ? "badge-approved" : "badge-rejected"}`}>{c.status}</span></td>
+                    <td>
+                      <button type="button" className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: "0.78rem" }} onClick={() => openEditModal(c)}>
+                        <Pencil size={13} /> Edit
+                      </button>
+                    </td>
                   </tr>
                 ))
               )}
@@ -174,8 +213,8 @@ export function CropConfigPage() {
         </div>
       </div>
 
-      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Register New Crop Variety">
-        <form onSubmit={handleCreate}>
+      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingCropId ? "Edit Crop Configuration" : "Register New Crop Variety"}>
+        <form onSubmit={handleSave}>
           <div className="grid-2" style={{ gap: 12 }}>
             <div className="form-group">
               <label className="form-label">Crop Code</label>
@@ -292,7 +331,7 @@ export function CropConfigPage() {
               Cancel
             </button>
             <button type="submit" className="btn btn-primary" disabled={isSaving}>
-              {isSaving ? "Creating..." : "Save Crop Variety"}
+              {isSaving ? "Saving..." : editingCropId ? "Update Crop Variety" : "Save Crop Variety"}
             </button>
           </div>
         </form>

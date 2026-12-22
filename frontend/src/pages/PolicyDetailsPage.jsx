@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { useParams, Link } from "react-router-dom";
+import React, { useState, useEffect } from "react";
+import { useParams, useSearchParams, Link } from "react-router-dom";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -23,12 +23,24 @@ const ENROLLMENT_DOC_TYPES = [
 
 export function PolicyDetailsPage() {
   const { policyId } = useParams();
+  const [searchParams] = useSearchParams();
+  const requestedFarmId = searchParams.get("farmId");
   const { policies, farms, user, enrollments, refreshEnrollments } = useApp();
 
   const policy =
     policies.find((p) => String(p.id) === String(policyId) || p.policyCode === policyId) || null;
 
-  const [selectedFarmId, setSelectedFarmId] = useState(farms[0]?.id ? String(farms[0].id) : "");
+  const [selectedFarmId, setSelectedFarmId] = useState(
+    requestedFarmId || (farms[0]?.id ? String(farms[0].id) : "")
+  );
+
+  useEffect(() => {
+    if (requestedFarmId && farms.some((f) => String(f.id) === String(requestedFarmId))) {
+      setSelectedFarmId(String(requestedFarmId));
+    } else if (!selectedFarmId && farms[0]?.id) {
+      setSelectedFarmId(String(farms[0].id));
+    }
+  }, [requestedFarmId, farms, selectedFarmId]);
   const [docType, setDocType] = useState(ENROLLMENT_DOC_TYPES[0]);
   const [attachedDocs, setAttachedDocs] = useState([]);
   const [submitting, setSubmitting] = useState(false);

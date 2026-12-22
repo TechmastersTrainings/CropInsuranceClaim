@@ -1,10 +1,8 @@
 // API client connecting the React frontend to the FastAPI backend service
 
-// In production the bundle is served by nginx, which proxies /api/v1 to the backend container,
-// so a relative URL works on any host. In `vite dev` the backend runs on port 8000.
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ||
-  (import.meta.env.DEV ? "http://127.0.0.1:8000/api/v1" : "/api/v1");
+// In production nginx proxies /api/v1; in `vite dev` vite.config.js proxies /api to 127.0.0.1:8000,
+// so relative /api/v1 works from localhost, 127.0.0.1, or any LAN IP without CORS/Failed-to-fetch errors.
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api/v1";
 
 function formatApiError(err, fallback) {
   if (!err || !err.detail) return fallback;
@@ -117,6 +115,8 @@ export const fetchStateMachineGraph = () => request("/claims/state-machine/graph
 // ---------------------------------------------------------------- farms
 export const fetchFarms = () => request("/farms", { fallback: "Failed to fetch farm plots" });
 export const createFarmPlot = (farmData) => request("/farms", { method: "POST", body: farmData, fallback: "Failed to register plot" });
+export const updateFarmPlot = (farmId, farmData) =>
+  request(`/farms/${farmId}`, { method: "PATCH", body: farmData, fallback: "Failed to update farm plot" });
 
 // ---------------------------------------------------------------- claims
 export const fetchClaims = () => request("/claims", { fallback: "Failed to fetch claims" });
@@ -182,7 +182,11 @@ export const markNotificationRead = (id) =>
 export const fetchAdminUsers = () => request("/admin/users", { fallback: "Failed to fetch platform users" });
 export const createAdminCrop = (crop) =>
   request("/admin/crops", { method: "POST", body: crop, fallback: "Failed to create crop configuration" });
+export const updateAdminCrop = (cropId, crop) =>
+  request(`/admin/crops/${cropId}`, { method: "PUT", body: crop, fallback: "Failed to update crop configuration" });
 export const createAdminPolicy = (policy) =>
   request("/admin/policies", { method: "POST", body: policy, fallback: "Failed to publish policy" });
+export const updateAdminPolicy = (policyId, policy) =>
+  request(`/admin/policies/${policyId}`, { method: "PUT", body: policy, fallback: "Failed to update policy" });
 export const createAdminUser = (user) =>
   request("/admin/users", { method: "POST", body: user, fallback: "Failed to provision user" });
